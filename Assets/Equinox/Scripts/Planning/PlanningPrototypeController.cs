@@ -55,6 +55,7 @@ namespace Equinox.Planning
         public const int DragGhostSortingOrder = 150;
         public const int CombatBackpackSortingOrder = 155;
         public const int CombatBackpackItemSortingOrder = 156;
+        public const int CombatSpellbookSortingOrder = 158;
         public const int TooltipSortingOrder = 160;
         private const int BattleSummarySortingOrder = 180;
 
@@ -237,6 +238,11 @@ namespace Equinox.Planning
         private RectTransform _backpackPanel;
         private Canvas _backpackCanvas;
         private RectTransform _backpackButtonRect;
+        private RectTransform _combatSpellbookPanel;
+        private RectTransform _combatSpellbookContent;
+        private Text _combatSpellbookTitle;
+        private Text _combatSpellbookSubtitle;
+        private CharacterState _combatSpellbookCharacter;
         private RectTransform _resourceRoot;
         private Text _managementTitle;
         private Text _partyCountText;
@@ -983,6 +989,45 @@ namespace Equinox.Planning
                 screenPosition);
         }
 
+        public void ShowSkillInfo(
+            SpellCardDefinition skill,
+            Vector2 screenPosition)
+        {
+            if (skill == null)
+            {
+                HideTooltip();
+                return;
+            }
+
+            string target;
+            switch (skill.TargetMode)
+            {
+                case SpellCardTargetMode.AllEnemies:
+                    target = "ALL ENEMIES";
+                    break;
+                case SpellCardTargetMode.EnemyInFront:
+                    target = "ENEMY IN FRONT";
+                    break;
+                default:
+                    target = "SELF";
+                    break;
+            }
+
+            List<string> details = new List<string>
+            {
+                $"RARITY  //  {skill.Rarity.ToString().ToUpperInvariant()} SKILL",
+                $"EFFECT  //  {skill.Effect}",
+                $"TARGET  //  {target}",
+                $"CAST  //  {SpellCardTimingAndCost(skill)}",
+                "AFTER USE  //  DISCARD, THEN DRAW THE NEXT SKILL"
+            };
+            ShowTooltip(
+                $"{skill.Name.ToUpperInvariant()}  //  SKILL",
+                string.Join("\n", details),
+                skill.Accent,
+                screenPosition);
+        }
+
         public void RestoreDefaultInfo()
         {
             HideTooltip();
@@ -1304,8 +1349,8 @@ namespace Equinox.Planning
                 "Spellbook Heading",
                 _managementContent,
                 $"{character.Definition.Name.ToUpperInvariant()}  //  " +
-                $"{character.Spellbook.Count} CARDS  //  " +
-                $"{castingSlots} ACTIVE CASTING " +
+                $"{character.Spellbook.Count} SKILLS  //  " +
+                $"{castingSlots} ACTIVE SKILL " +
                 $"{(castingSlots == 1 ? "SLOT" : "SLOTS")}",
                 19,
                 Ink,
@@ -1316,8 +1361,8 @@ namespace Equinox.Planning
             Text hint = CreateText(
                 "Spellbook Hint",
                 _managementContent,
-                "Five copies of each common card and one green uncommon card. " +
-                "Used cards enter the discard pile; an empty draw pile reshuffles automatically.",
+                "Five copies of each common skill and one green uncommon skill. " +
+                "Used skills enter the discard pile; an empty draw pile reshuffles automatically.",
                 12,
                 Muted,
                 TextAnchor.UpperLeft,
@@ -1370,6 +1415,207 @@ namespace Equinox.Planning
             }
         }
 
+        private void ShowCombatSpellbook(CharacterState character)
+        {
+            if (character == null ||
+                !_inventoryLocked ||
+                _battleRoot == null ||
+                !_battleRoot.gameObject.activeInHierarchy)
+            {
+                return;
+            }
+
+            if (_combatSpellbookPanel != null &&
+                _combatSpellbookPanel.gameObject.activeSelf &&
+                ReferenceEquals(_combatSpellbookCharacter, character))
+            {
+                CloseCombatSpellbook();
+                return;
+            }
+
+            if (_combatSpellbookPanel == null)
+                BuildCombatSpellbookOverlay();
+            if (_combatSpellbookPanel == null ||
+                _combatSpellbookContent == null)
+            {
+                return;
+            }
+
+            if (_backpackPanel != null)
+                _backpackPanel.gameObject.SetActive(false);
+
+            _combatSpellbookCharacter = character;
+            _combatSpellbookTitle.text =
+                $"{character.Definition.Name.ToUpperInvariant()}  //  SPELLBOOK";
+            RefreshCombatSpellbookHeader();
+
+            ClearChildren(_combatSpellbookContent);
+            Dictionary<SpellCardDefinition, int> copyNumbers =
+                new Dictionary<SpellCardDefinition, int>();
+            foreach (SpellCardDefinition skill in character.Spellbook)
+            {
+                if (skill == null)
+                    continue;
+
+                copyNumbers.TryGetValue(skill, out int copyNumber);
+                copyNumber++;
+                copyNumbers[skill] = copyNumber;
+                CreateSpellbookCard(
+                    _combatSpellbookContent,
+                    skill,
+                    copyNumber);
+            }
+
+            _combatSpellbookPanel.gameObject.SetActive(true);
+            _combatSpellbookPanel.SetAsLastSibling();
+            HideTooltip();
+        }
+
+        private void RefreshCombatSpellbookHeader()
+        {
+            if (_combatSpellbookSubtitle == null ||
+                _combatSpellbookCharacter == null)
+            {
+                return;
+            }
+
+            CharacterState character = _combatSpellbookCharacter;
+            CombatantRuntimeState runtime = FindCombatant(character);
+            int activeSlots = runtime?.Spellbook?.ActiveSlots.Count ??
+                Mathf.Clamp(character.Definition.FormationSize - 1, 1, 3);
+            int drawCount = runtime?.Spellbook?.DrawPileCount ?? 0;
+            int discardCount = runtime?.Spellbook?.DiscardPileCount ?? 0;
+            _combatSpellbookSubtitle.text =
+                $"{character.Spellbook.Count} SKILLS  //  " +
+                $"{activeSlots} ACTIVE  //  " +
+                $"DRAW {drawCount}  //  DISCARD {discardCount}  //  " +
+                "READ-ONLY DURING COMBAT";
+        }
+
+        private void BuildCombatSpellbookOverlay()
+        {
+            if (_battleRoot == null)
+                return;
+
+            _combatSpellbookPanel = CreatePanel(
+                "Combat Spellbook Popup",
+                _battleRoot,
+                new Color32(20, 25, 33, 252));
+            PlaceTopLeft(
+                _combatSpellbookPanel,
+                456f,
+                70f,
+                1008f,
+                940f);
+            Canvas canvas =
+                _combatSpellbookPanel.gameObject.AddComponent<Canvas>();
+            canvas.overrideSorting = true;
+            canvas.sortingOrder = CombatSpellbookSortingOrder;
+            _combatSpellbookPanel.gameObject.AddComponent<GraphicRaycaster>();
+
+            Outline outline =
+                _combatSpellbookPanel.gameObject.AddComponent<Outline>();
+            outline.effectColor = new Color32(0, 0, 0, 230);
+            outline.effectDistance = new Vector2(5f, -5f);
+
+            _combatSpellbookTitle = CreateText(
+                "Title",
+                _combatSpellbookPanel,
+                string.Empty,
+                20,
+                Ink,
+                TextAnchor.MiddleLeft,
+                FontStyle.Bold);
+            PlaceTopLeft(
+                _combatSpellbookTitle.rectTransform,
+                22f,
+                10f,
+                760f,
+                34f);
+
+            _combatSpellbookSubtitle = CreateText(
+                "State",
+                _combatSpellbookPanel,
+                string.Empty,
+                11,
+                Muted,
+                TextAnchor.MiddleLeft,
+                FontStyle.Bold);
+            PlaceTopLeft(
+                _combatSpellbookSubtitle.rectTransform,
+                22f,
+                46f,
+                850f,
+                28f);
+
+            Button close = CreateButton(
+                "Close Combat Spellbook",
+                _combatSpellbookPanel,
+                "CLOSE",
+                11,
+                Ink,
+                PanelRaised,
+                CloseCombatSpellbook);
+            PlaceTopLeft(
+                close.GetComponent<RectTransform>(),
+                892f,
+                12f,
+                94f,
+                36f);
+
+            _combatSpellbookContent = CreatePanel(
+                "Skills",
+                _combatSpellbookPanel,
+                new Color32(14, 18, 24, 255));
+            PlaceTopLeft(
+                _combatSpellbookContent,
+                13f,
+                92f,
+                982f,
+                820f);
+            GridLayoutGroup layout =
+                _combatSpellbookContent.gameObject
+                    .AddComponent<GridLayoutGroup>();
+            layout.padding = new RectOffset(8, 8, 8, 8);
+            layout.cellSize = new Vector2(232f, 258f);
+            layout.spacing = new Vector2(8f, 8f);
+            layout.startCorner = GridLayoutGroup.Corner.UpperLeft;
+            layout.startAxis = GridLayoutGroup.Axis.Horizontal;
+            layout.childAlignment = TextAnchor.UpperLeft;
+            layout.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            layout.constraintCount = 4;
+
+            _combatSpellbookPanel.gameObject.SetActive(false);
+        }
+
+        private void CloseCombatSpellbook()
+        {
+            if (_combatSpellbookPanel != null)
+                _combatSpellbookPanel.gameObject.SetActive(false);
+            _combatSpellbookCharacter = null;
+            HideTooltip();
+        }
+
+        private CombatantRuntimeState FindCombatant(
+            CharacterState character)
+        {
+            if (_battle == null || character == null)
+                return null;
+
+            foreach (CombatantRuntimeState combatant in _battle.Players)
+            {
+                if (ReferenceEquals(combatant.Character, character))
+                    return combatant;
+            }
+            foreach (CombatantRuntimeState combatant in _battle.Enemies)
+            {
+                if (ReferenceEquals(combatant.Character, character))
+                    return combatant;
+            }
+
+            return null;
+        }
+
         private void CreateSpellbookCard(
             RectTransform parent,
             SpellCardDefinition card,
@@ -1419,7 +1665,9 @@ namespace Equinox.Planning
             Text rarity = CreateText(
                 "Rarity",
                 page,
-                uncommon ? "UNCOMMON" : $"COMMON  //  COPY {copyNumber}",
+                uncommon
+                    ? "UNCOMMON SKILL"
+                    : $"COMMON SKILL  //  COPY {copyNumber}",
                 9,
                 uncommon
                     ? (Color)new Color32(31, 103, 45, 255)
@@ -2155,7 +2403,7 @@ namespace Equinox.Planning
             _battleLogText = CreateText(
                 "BattleLog",
                 center,
-                "Items are charging…",
+                "Items and skills are charging...",
                 10,
                 Ink,
                 TextAnchor.UpperLeft,
@@ -2371,16 +2619,23 @@ namespace Equinox.Planning
                 return;
 
             List<RectTransform> darkSlots = new List<RectTransform>();
-            foreach (RectTransform rect
-                     in itemsCards.GetComponentsInChildren<RectTransform>(true))
+            Transform book = FindTransform(itemsCards, "CardsDeckImage");
+            for (int index = 0; index < itemsCards.childCount; index++)
             {
-                if (rect.gameObject.name.IndexOf(
-                        "ItemSlotDark",
-                        StringComparison.OrdinalIgnoreCase) >= 0 &&
-                    rect.GetComponent<Image>() != null)
-                {
-                    darkSlots.Add(rect);
-                }
+                Transform child = itemsCards.GetChild(index);
+                if (child == book)
+                    continue;
+
+                RectTransform rect = child as RectTransform;
+                if (rect == null ||
+                    child.GetComponentInChildren<Image>(true) == null)
+                    continue;
+
+                // CharacterBasic defines ItemsCards as the book followed by
+                // one direct dark slot per active skill. The slot's Image is
+                // deliberately nested in Narvia's prefab, so requiring an
+                // Image on this root incorrectly rejects every valid slot.
+                darkSlots.Add(rect);
             }
 
             int count = Mathf.Min(
@@ -2397,7 +2652,7 @@ namespace Equinox.Planning
             {
                 Debug.LogWarning(
                     $"[Equinox] {combatant.Character.Definition.Name} exposes " +
-                    $"{darkSlots.Count} dark card slots but needs " +
+                    $"{darkSlots.Count} dark skill slots but needs " +
                     $"{combatant.Spellbook.ActiveSlots.Count}.");
             }
         }
@@ -2410,16 +2665,20 @@ namespace Equinox.Planning
                 return;
 
             RectTransform root = CreatePanel(
-                $"Active Spell {action.SlotIndex + 1}",
+                $"Active Skill {action.SlotIndex + 1}",
                 slot,
                 new Color32(104, 99, 89, 255));
             Stretch(root, 4f);
             Canvas canvas = root.gameObject.AddComponent<Canvas>();
             canvas.overrideSorting = true;
             canvas.sortingOrder = CombatSpellCardSortingOrder;
+            root.gameObject.AddComponent<GraphicRaycaster>();
             CanvasGroup group = root.gameObject.AddComponent<CanvasGroup>();
-            group.interactable = false;
-            group.blocksRaycasts = false;
+            group.interactable = true;
+            group.blocksRaycasts = true;
+            PlanningSkillCardView inspection =
+                root.gameObject.AddComponent<PlanningSkillCardView>();
+            inspection.Configure(this, action);
 
             Image art = CreateImage(
                 "Printed Art",
@@ -2441,7 +2700,7 @@ namespace Equinox.Planning
             fill.rectTransform.offsetMax = Vector2.zero;
 
             Text name = CreateText(
-                "Card Name",
+                "Skill Name",
                 root,
                 string.Empty,
                 10,
@@ -2454,7 +2713,7 @@ namespace Equinox.Planning
             name.resizeTextMaxSize = 10;
 
             Text cost = CreateText(
-                "Card Cost",
+                "Skill Cost",
                 root,
                 string.Empty,
                 8,
@@ -2788,6 +3047,11 @@ namespace Equinox.Planning
                      in _combatSpellIndicators.Values)
             {
                 UpdateCombatSpellIndicator(indicator);
+            }
+            if (_combatSpellbookPanel != null &&
+                _combatSpellbookPanel.gameObject.activeSelf)
+            {
+                RefreshCombatSpellbookHeader();
             }
         }
 
@@ -3241,7 +3505,7 @@ namespace Equinox.Planning
                 return;
             if (_battleLogHistory.Count == 0)
             {
-                _battleLogText.text = "Items are chargingâ€¦";
+                _battleLogText.text = "Items and skills are charging...";
                 return;
             }
 
@@ -3561,6 +3825,7 @@ namespace Equinox.Planning
             if (_journeyResolved)
                 return;
 
+            CloseCombatSpellbook();
             _journeyResolved = true;
             _battleRunning = false;
             _battlePaused = false;
@@ -3894,6 +4159,11 @@ namespace Equinox.Planning
             _battleEnemyRoot = null;
             _battlePlayerRoot = null;
             _combatEffectsLayer = null;
+            _combatSpellbookPanel = null;
+            _combatSpellbookContent = null;
+            _combatSpellbookTitle = null;
+            _combatSpellbookSubtitle = null;
+            _combatSpellbookCharacter = null;
             _battleClockText = null;
             _battleStateText = null;
             _battleLogText = null;
@@ -4266,6 +4536,8 @@ namespace Equinox.Planning
                 return;
 
             bool show = !_backpackPanel.gameObject.activeSelf;
+            if (show)
+                CloseCombatSpellbook();
             if (_backpackCanvas != null)
             {
                 _backpackCanvas.overrideSorting = show && _inventoryLocked;
@@ -4816,12 +5088,25 @@ namespace Equinox.Planning
                 characterObject.name.IndexOf(
                     "Enemy",
                     StringComparison.OrdinalIgnoreCase) >= 0;
-            bool canOpen = !_inventoryLocked && !enemyView;
+            bool inCombat =
+                _inventoryLocked &&
+                _battleRoot != null &&
+                _battleRoot.gameObject.activeInHierarchy;
+            bool canOpen = inCombat || (!_inventoryLocked && !enemyView);
             button.interactable = canOpen;
             if (canOpen)
             {
                 CharacterState captured = character;
-                button.onClick.AddListener(() => ShowSpellbook(captured));
+                if (inCombat)
+                {
+                    button.onClick.AddListener(
+                        () => ShowCombatSpellbook(captured));
+                }
+                else
+                {
+                    button.onClick.AddListener(
+                        () => ShowSpellbook(captured));
+                }
             }
 
             ColorBlock colors = button.colors;

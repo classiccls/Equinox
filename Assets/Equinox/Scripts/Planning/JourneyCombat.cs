@@ -576,7 +576,7 @@ namespace Equinox.Planning
                         action.Owner,
                         action,
                         gained,
-                        $"{action.Owner.Character.Definition.Name} casts " +
+                        $"{action.Owner.Character.Definition.Name} uses " +
                         $"{card.Name} and gains {gained} guard.");
                     break;
                 }
@@ -590,7 +590,7 @@ namespace Equinox.Planning
                         action.Owner,
                         action,
                         restored,
-                        $"{action.Owner.Character.Definition.Name} casts " +
+                        $"{action.Owner.Character.Definition.Name} uses " +
                         $"{card.Name} and restores {restored} HP.");
                     break;
                 }
@@ -604,7 +604,7 @@ namespace Equinox.Planning
                         action.Owner,
                         action,
                         restored,
-                        $"{action.Owner.Character.Definition.Name} casts " +
+                        $"{action.Owner.Character.Definition.Name} uses " +
                         $"{card.Name} and restores {restored} stamina.");
                     break;
                 }
@@ -618,7 +618,7 @@ namespace Equinox.Planning
                         action.Owner,
                         action,
                         restored,
-                        $"{action.Owner.Character.Definition.Name} casts " +
+                        $"{action.Owner.Character.Definition.Name} uses " +
                         $"{card.Name} and restores {restored} mana.");
                     break;
                 }
@@ -774,7 +774,7 @@ namespace Equinox.Planning
                 target,
                 action,
                 dealt,
-                $"{action.Owner.Character.Definition.Name} casts " +
+                $"{action.Owner.Character.Definition.Name} uses " +
                 $"{action.Card.Name} on {target.Character.Definition.Name} " +
                 $"for {dealt}{defenseText}.");
 

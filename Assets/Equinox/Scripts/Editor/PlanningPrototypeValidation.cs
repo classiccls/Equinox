@@ -1226,6 +1226,8 @@ namespace Equinox.Planning.Editor
 
         private static void ValidateSpellbookCatalogAndRuntime()
         {
+            ValidateNarviaSkillSlotPrefabs();
+
             string[] artResources =
             {
                 "Art/Spellcards/Strike",
@@ -1248,7 +1250,7 @@ namespace Equinox.Planning.Editor
                 if (art == null)
                 {
                     throw new InvalidOperationException(
-                        $"Missing spell-card artwork: {artResource}");
+                        $"Missing skill artwork: {artResource}");
                 }
             }
 
@@ -1260,7 +1262,7 @@ namespace Equinox.Planning.Editor
                 if (character.Spellbook.Count != 11)
                 {
                     throw new InvalidOperationException(
-                        $"{character.Definition.Name} must begin with exactly 11 spell cards.");
+                        $"{character.Definition.Name} must begin with exactly 11 skills.");
                 }
 
                 int common = 0;
@@ -1274,7 +1276,7 @@ namespace Equinox.Planning.Editor
                         string.IsNullOrWhiteSpace(card.IconResource))
                     {
                         throw new InvalidOperationException(
-                            $"{character.Definition.Name} has an incomplete spell card.");
+                            $"{character.Definition.Name} has an incomplete skill.");
                     }
 
                     if (card.Rarity == SpellCardRarity.Uncommon)
@@ -1309,7 +1311,7 @@ namespace Equinox.Planning.Editor
                     uncommonGroupsWithOne != 1)
                 {
                     throw new InvalidOperationException(
-                        $"{character.Definition.Name}'s starting deck must be 5 + 5 common cards and 1 uncommon card.");
+                        $"{character.Definition.Name}'s starting deck must be 5 + 5 common skills and 1 uncommon skill.");
                 }
 
                 CombatantRuntimeState runtime =
@@ -1399,13 +1401,19 @@ namespace Equinox.Planning.Editor
                         slot => slot.Card != null).Count != 11)
             {
                 throw new InvalidOperationException(
-                    "Spell cards did not cast, discard, refill, and reshuffle as a complete deck.");
+                    "Skills did not activate, discard, refill, and reshuffle as a complete deck.");
             }
 
             Type controllerType = typeof(PlanningPrototypeController);
             if (controllerType.GetMethod(
                     "ShowSpellbook",
                     BindingFlags.Instance | BindingFlags.NonPublic) == null ||
+                controllerType.GetMethod(
+                    "ShowCombatSpellbook",
+                    BindingFlags.Instance | BindingFlags.NonPublic) == null ||
+                controllerType.GetMethod(
+                    "ShowSkillInfo",
+                    BindingFlags.Instance | BindingFlags.Public) == null ||
                 controllerType.GetMethod(
                     "BindCombatSpellSlots",
                     BindingFlags.Instance | BindingFlags.NonPublic) == null ||
@@ -1414,7 +1422,7 @@ namespace Equinox.Planning.Editor
                     BindingFlags.Instance | BindingFlags.NonPublic) == null)
             {
                 throw new InvalidOperationException(
-                    "Lodge spellbook inspection or combat casting-slot presentation is missing.");
+                    "Lodge/combat spellbook inspection or active-skill presentation is missing.");
             }
             if (PlanningPrototypeController.CombatSpellCardSortingOrder <=
                     PlanningPrototypeController.ItemVisualSortingOrder ||
@@ -1422,8 +1430,97 @@ namespace Equinox.Planning.Editor
                     PlanningPrototypeController.CombatIndicatorSortingOrder)
             {
                 throw new InvalidOperationException(
-                    "Active spell cards must render above item art and below item charge indicators.");
+                    "Active skills must render above item art and below item charge indicators.");
             }
+            if (PlanningPrototypeController.CombatSpellbookSortingOrder <=
+                    PlanningPrototypeController.CombatBackpackItemSortingOrder ||
+                PlanningPrototypeController.CombatSpellbookSortingOrder >=
+                    PlanningPrototypeController.TooltipSortingOrder)
+            {
+                throw new InvalidOperationException(
+                    "The combat spellbook must render above backpack items and below tooltips.");
+            }
+            if (!typeof(IPointerEnterHandler).IsAssignableFrom(
+                    typeof(PlanningSkillCardView)) ||
+                !typeof(IPointerMoveHandler).IsAssignableFrom(
+                    typeof(PlanningSkillCardView)) ||
+                !typeof(IPointerExitHandler).IsAssignableFrom(
+                    typeof(PlanningSkillCardView)))
+            {
+                throw new InvalidOperationException(
+                    "Active skills must expose read-only pointer inspection.");
+            }
+        }
+
+        private static void ValidateNarviaSkillSlotPrefabs()
+        {
+            string[] roots =
+            {
+                "Narvia/Prefabs/CharacterVariants/CharactersHero/CharacterHero",
+                "Narvia/Prefabs/CharacterVariants/CharactersEnemy/CharacterEnemy"
+            };
+            foreach (string root in roots)
+            {
+                for (int size = 2; size <= 4; size++)
+                {
+                    string path = $"{root}{size} Variant";
+                    GameObject prefab = Resources.Load<GameObject>(path);
+                    Transform itemsCards = prefab != null
+                        ? FindNamedTransform(
+                            prefab.transform,
+                            "ItemsCards")
+                        : null;
+                    if (itemsCards == null)
+                    {
+                        throw new InvalidOperationException(
+                            $"Missing ItemsCards hierarchy in {path}.");
+                    }
+
+                    Transform book = FindNamedTransform(
+                        itemsCards,
+                        "CardsDeckImage");
+                    int skillSlots = 0;
+                    for (int index = 0;
+                         index < itemsCards.childCount;
+                         index++)
+                    {
+                        Transform child = itemsCards.GetChild(index);
+                        if (child != book &&
+                            child.GetComponentInChildren<Image>(true) != null)
+                        {
+                            skillSlots++;
+                        }
+                    }
+
+                    int required = size - 1;
+                    if (skillSlots < required)
+                    {
+                        throw new InvalidOperationException(
+                            $"{path} exposes {skillSlots} skill slots but needs {required}.");
+                    }
+                }
+            }
+        }
+
+        private static Transform FindNamedTransform(
+            Transform root,
+            string name)
+        {
+            if (root == null)
+                return null;
+            if (root.name == name)
+                return root;
+
+            for (int index = 0; index < root.childCount; index++)
+            {
+                Transform found = FindNamedTransform(
+                    root.GetChild(index),
+                    name);
+                if (found != null)
+                    return found;
+            }
+
+            return null;
         }
 
         private static void ValidateGuardStaminaBlocking()
