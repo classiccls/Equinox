@@ -141,6 +141,8 @@ namespace Equinox.Planning.Editor
             ValidateBattleFeedInfrastructure();
             ValidateCharacterStatusInfrastructure();
             ValidateCombatAnimationInfrastructure();
+            ValidateSpellbookCatalogAndRuntime();
+            ValidateGuardStaminaBlocking();
             ValidatePortraitAspect("Art/Portraits/Podbipieta", "Longinus Podbipieta");
             ValidatePortraitAspect("Art/Portraits/IronTuskAlpha", "Iron-Tusk Alpha");
 
@@ -334,6 +336,7 @@ namespace Equinox.Planning.Editor
                     "The first journey must include one enemy wearing Leather Boots.");
             }
 
+            ClearSpellbooksForItemIsolation(party, enemies);
             JourneyBattleState battle = new JourneyBattleState(party, enemies);
             ValidateTargetingSystem(battle);
             for (int index = 0; index < 30; index++)
@@ -392,6 +395,7 @@ namespace Equinox.Planning.Editor
                 FindCatalogItem(items, "heavy_gloves");
             enemies = PlanningCatalog.CreateFirstJourneyEnemies();
 
+            ClearSpellbooksForItemIsolation(party, enemies);
             battle = new JourneyBattleState(party, enemies);
             int safetySteps = 0;
             while (battle.Outcome == JourneyBattleOutcome.Running && safetySteps < 6000)
@@ -411,6 +415,22 @@ namespace Equinox.Planning.Editor
             Debug.Log(
                 $"[Equinox Validation] First journey resolved in " +
                 $"{battle.ElapsedSeconds:0.0}s with item charge and persistent HP verified.");
+        }
+
+        private static void ClearSpellbooksForItemIsolation(
+            IReadOnlyList<CharacterState> first,
+            IReadOnlyList<CharacterState> second)
+        {
+            if (first != null)
+            {
+                foreach (CharacterState character in first)
+                    character?.Spellbook.Clear();
+            }
+            if (second != null)
+            {
+                foreach (CharacterState character in second)
+                    character?.Spellbook.Clear();
+            }
         }
 
         private static void ValidateTargetingSystem(JourneyBattleState battle)
@@ -1201,6 +1221,277 @@ namespace Equinox.Planning.Editor
             {
                 throw new InvalidOperationException(
                     "Combat effects must render above character statuses and below the open backpack.");
+            }
+        }
+
+        private static void ValidateSpellbookCatalogAndRuntime()
+        {
+            string[] artResources =
+            {
+                "Art/Spellcards/Strike",
+                "Art/Spellcards/Guard",
+                "Art/Spellcards/Heal",
+                "Art/Spellcards/RestoreStamina",
+                "Art/Spellcards/RestoreMana",
+                "Art/Spellcards/Fireball"
+            };
+            foreach (string artResource in artResources)
+            {
+                Sprite art = Resources.Load<Sprite>(artResource);
+                if (art == null)
+                {
+                    Sprite[] sprites =
+                        Resources.LoadAll<Sprite>(artResource);
+                    if (sprites != null && sprites.Length > 0)
+                        art = sprites[0];
+                }
+                if (art == null)
+                {
+                    throw new InvalidOperationException(
+                        $"Missing spell-card artwork: {artResource}");
+                }
+            }
+
+            List<CharacterState> all =
+                PlanningCatalog.CreateCharacters();
+            all.AddRange(PlanningCatalog.CreateFirstJourneyEnemies());
+            foreach (CharacterState character in all)
+            {
+                if (character.Spellbook.Count != 11)
+                {
+                    throw new InvalidOperationException(
+                        $"{character.Definition.Name} must begin with exactly 11 spell cards.");
+                }
+
+                int common = 0;
+                int uncommon = 0;
+                Dictionary<string, int> copies =
+                    new Dictionary<string, int>();
+                foreach (SpellCardDefinition card in character.Spellbook)
+                {
+                    if (card == null ||
+                        card.Seconds <= 0f ||
+                        string.IsNullOrWhiteSpace(card.IconResource))
+                    {
+                        throw new InvalidOperationException(
+                            $"{character.Definition.Name} has an incomplete spell card.");
+                    }
+
+                    if (card.Rarity == SpellCardRarity.Uncommon)
+                        uncommon++;
+                    else
+                        common++;
+                    copies.TryGetValue(card.Id, out int count);
+                    copies[card.Id] = count + 1;
+                }
+
+                int commonGroupsWithFive = 0;
+                int uncommonGroupsWithOne = 0;
+                foreach (KeyValuePair<string, int> entry in copies)
+                {
+                    SpellCardDefinition representative =
+                        character.Spellbook.Find(card => card.Id == entry.Key);
+                    if (representative.Rarity == SpellCardRarity.Uncommon &&
+                        entry.Value == 1)
+                    {
+                        uncommonGroupsWithOne++;
+                    }
+                    else if (representative.Rarity == SpellCardRarity.Common &&
+                             entry.Value == 5)
+                    {
+                        commonGroupsWithFive++;
+                    }
+                }
+
+                if (common != 10 ||
+                    uncommon != 1 ||
+                    commonGroupsWithFive != 2 ||
+                    uncommonGroupsWithOne != 1)
+                {
+                    throw new InvalidOperationException(
+                        $"{character.Definition.Name}'s starting deck must be 5 + 5 common cards and 1 uncommon card.");
+                }
+
+                CombatantRuntimeState runtime =
+                    new CombatantRuntimeState(character, true, 0);
+                int expectedSlots = Mathf.Clamp(
+                    character.Definition.FormationSize - 1,
+                    1,
+                    3);
+                if (runtime.Spellbook.ActiveSlots.Count != expectedSlots)
+                {
+                    throw new InvalidOperationException(
+                        $"{character.Definition.Name} received the wrong number of casting slots.");
+                }
+            }
+
+            CharacterState cycleCaster =
+                PlanningCatalog.CreateCharacters()[1];
+            cycleCaster.Spellbook.Clear();
+            SpellCardDefinition commonGuard = new SpellCardDefinition(
+                "validation_guard",
+                "Validation Guard",
+                "Gain 1 guard.",
+                0.25f,
+                Color.cyan,
+                SpellCardRarity.Common,
+                "Art/Spellcards/Guard",
+                SpellCardEffectKind.Guard,
+                SpellCardTargetMode.Self,
+                1);
+            SpellCardDefinition uncommonGuard = new SpellCardDefinition(
+                "validation_green_guard",
+                "Validation Green Guard",
+                "Gain 2 guard.",
+                0.25f,
+                Color.green,
+                SpellCardRarity.Uncommon,
+                "Art/Spellcards/Guard",
+                SpellCardEffectKind.Guard,
+                SpellCardTargetMode.Self,
+                2);
+            for (int index = 0; index < 10; index++)
+                cycleCaster.Spellbook.Add(commonGuard);
+            cycleCaster.Spellbook.Add(uncommonGuard);
+
+            CharacterState passiveTarget = new CharacterState(
+                new CharacterDefinition(
+                    "spellbook_validation_target",
+                    "Spellbook Validation Target",
+                    "Target",
+                    string.Empty,
+                    1,
+                    999,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0f,
+                    2,
+                    2,
+                    Array.Empty<PassiveDefinition>(),
+                    Array.Empty<SpellCardDefinition>(),
+                    Array.Empty<SpellCardDefinition>()));
+            JourneyBattleState cycleBattle = new JourneyBattleState(
+                new List<CharacterState> { cycleCaster },
+                new List<CharacterState> { passiveTarget });
+            int cardCasts = 0;
+            cycleBattle.EventRaised += combatEvent =>
+            {
+                if (combatEvent.SpellAction != null &&
+                    combatEvent.Kind == JourneyCombatEventKind.Guard)
+                {
+                    cardCasts++;
+                }
+            };
+            for (int index = 0; index < 12; index++)
+                cycleBattle.Step(0.25f);
+
+            CombatSpellbookRuntimeState runtimeBook =
+                cycleBattle.Players[0].Spellbook;
+            if (cardCasts != 12 ||
+                runtimeBook.ShuffleCount < 1 ||
+                runtimeBook.ActiveSlots.Count != 1 ||
+                runtimeBook.DrawPileCount +
+                    runtimeBook.DiscardPileCount +
+                    runtimeBook.ActiveSlots.FindAll(
+                        slot => slot.Card != null).Count != 11)
+            {
+                throw new InvalidOperationException(
+                    "Spell cards did not cast, discard, refill, and reshuffle as a complete deck.");
+            }
+
+            Type controllerType = typeof(PlanningPrototypeController);
+            if (controllerType.GetMethod(
+                    "ShowSpellbook",
+                    BindingFlags.Instance | BindingFlags.NonPublic) == null ||
+                controllerType.GetMethod(
+                    "BindCombatSpellSlots",
+                    BindingFlags.Instance | BindingFlags.NonPublic) == null ||
+                controllerType.GetField(
+                    "_combatSpellIndicators",
+                    BindingFlags.Instance | BindingFlags.NonPublic) == null)
+            {
+                throw new InvalidOperationException(
+                    "Lodge spellbook inspection or combat casting-slot presentation is missing.");
+            }
+            if (PlanningPrototypeController.CombatSpellCardSortingOrder <=
+                    PlanningPrototypeController.ItemVisualSortingOrder ||
+                PlanningPrototypeController.CombatSpellCardSortingOrder >=
+                    PlanningPrototypeController.CombatIndicatorSortingOrder)
+            {
+                throw new InvalidOperationException(
+                    "Active spell cards must render above item art and below item charge indicators.");
+            }
+        }
+
+        private static void ValidateGuardStaminaBlocking()
+        {
+            CharacterState defender = new CharacterState(
+                new CharacterDefinition(
+                    "guard_validation_defender",
+                    "Guard Validation Defender",
+                    "Defender",
+                    string.Empty,
+                    1,
+                    50,
+                    0,
+                    8,
+                    0,
+                    0,
+                    0,
+                    0f,
+                    2,
+                    2,
+                    Array.Empty<PassiveDefinition>(),
+                    Array.Empty<SpellCardDefinition>(),
+                    Array.Empty<SpellCardDefinition>()));
+            CharacterState attacker = new CharacterState(
+                new CharacterDefinition(
+                    "guard_validation_attacker",
+                    "Guard Validation Attacker",
+                    "Attacker",
+                    string.Empty,
+                    1,
+                    50,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0f,
+                    2,
+                    2,
+                    Array.Empty<PassiveDefinition>(),
+                    Array.Empty<SpellCardDefinition>(),
+                    Array.Empty<SpellCardDefinition>()));
+            attacker.Equipment[EquipmentSlotId.Hand1] =
+                new ItemInstance(
+                    new ItemDefinition(
+                        "guard_validation_hit",
+                        "Guard Validation Hit",
+                        string.Empty,
+                        Color.white,
+                        1,
+                        1,
+                        new[] { ItemTagId.Weapon },
+                        usable: new ItemUsableComponent(
+                            10,
+                            0.25f,
+                            "Deal 10 damage.")));
+
+            JourneyBattleState battle = new JourneyBattleState(
+                new List<CharacterState> { defender },
+                new List<CharacterState> { attacker });
+            battle.Players[0].GainGuard(8);
+            battle.Step(0.25f);
+            if (defender.CurrentHealth != 48 ||
+                defender.CurrentStamina != 0 ||
+                battle.Players[0].Guard != 0)
+            {
+                throw new InvalidOperationException(
+                    "Eight guard must spend eight stamina and reduce a ten-damage hit to two HP.");
             }
         }
 

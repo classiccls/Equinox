@@ -34,6 +34,28 @@ namespace Equinox.Planning
         Legendary
     }
 
+    public enum SpellCardRarity
+    {
+        Common,
+        Uncommon
+    }
+
+    public enum SpellCardEffectKind
+    {
+        Damage,
+        Guard,
+        HealHealth,
+        RestoreStamina,
+        RestoreMana
+    }
+
+    public enum SpellCardTargetMode
+    {
+        Self,
+        EnemyInFront,
+        AllEnemies
+    }
+
     public enum ItemTargetDistance
     {
         Nearest,
@@ -249,17 +271,148 @@ namespace Equinox.Planning
     [Serializable]
     public sealed class SpellCardDefinition
     {
+        public string Id;
         public string Name;
         public string Effect;
         public float Seconds;
         public Color Accent;
+        public SpellCardRarity Rarity;
+        public string IconResource;
+        public SpellCardEffectKind EffectKind;
+        public SpellCardTargetMode TargetMode;
+        public int Power;
+        public int ManaCost;
+        public int StaminaCost;
 
         public SpellCardDefinition(string name, string effect, float seconds, Color accent)
+            : this(
+                name.ToLowerInvariant().Replace(" ", "_"),
+                name,
+                effect,
+                seconds,
+                accent,
+                SpellCardRarity.Common,
+                InferIcon(effect),
+                InferEffectKind(effect),
+                InferTargetMode(effect),
+                FirstNumber(effect),
+                0,
+                0)
         {
+        }
+
+        public SpellCardDefinition(
+            string id,
+            string name,
+            string effect,
+            float seconds,
+            Color accent,
+            SpellCardRarity rarity,
+            string iconResource,
+            SpellCardEffectKind effectKind,
+            SpellCardTargetMode targetMode,
+            int power,
+            int manaCost = 0,
+            int staminaCost = 0)
+        {
+            Id = id;
             Name = name;
             Effect = effect;
-            Seconds = seconds;
+            Seconds = Mathf.Max(0.1f, seconds);
             Accent = accent;
+            Rarity = rarity;
+            IconResource = iconResource;
+            EffectKind = effectKind;
+            TargetMode = targetMode;
+            Power = Mathf.Max(0, power);
+            ManaCost = Mathf.Max(0, manaCost);
+            StaminaCost = Mathf.Max(0, staminaCost);
+        }
+
+        private static SpellCardEffectKind InferEffectKind(string effect)
+        {
+            string value = effect ?? string.Empty;
+            if (value.IndexOf(
+                    "restore",
+                    StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                if (value.IndexOf(
+                        "stamina",
+                        StringComparison.OrdinalIgnoreCase) >= 0)
+                    return SpellCardEffectKind.RestoreStamina;
+                if (value.IndexOf(
+                        "mana",
+                        StringComparison.OrdinalIgnoreCase) >= 0)
+                    return SpellCardEffectKind.RestoreMana;
+                return SpellCardEffectKind.HealHealth;
+            }
+            if (value.IndexOf(
+                    "guard",
+                    StringComparison.OrdinalIgnoreCase) >= 0 &&
+                value.IndexOf(
+                    "gain",
+                    StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return SpellCardEffectKind.Guard;
+            }
+            return SpellCardEffectKind.Damage;
+        }
+
+        private static SpellCardTargetMode InferTargetMode(string effect)
+        {
+            SpellCardEffectKind kind = InferEffectKind(effect);
+            if (kind != SpellCardEffectKind.Damage)
+                return SpellCardTargetMode.Self;
+
+            string value = effect ?? string.Empty;
+            return value.IndexOf(
+                       "all enem",
+                       StringComparison.OrdinalIgnoreCase) >= 0
+                ? SpellCardTargetMode.AllEnemies
+                : SpellCardTargetMode.EnemyInFront;
+        }
+
+        private static string InferIcon(string effect)
+        {
+            switch (InferEffectKind(effect))
+            {
+                case SpellCardEffectKind.Guard:
+                    return "Art/Spellcards/Guard";
+                case SpellCardEffectKind.HealHealth:
+                    return "Art/Spellcards/Heal";
+                case SpellCardEffectKind.RestoreStamina:
+                    return "Art/Spellcards/RestoreStamina";
+                case SpellCardEffectKind.RestoreMana:
+                    return "Art/Spellcards/RestoreMana";
+                default:
+                    return InferTargetMode(effect) ==
+                           SpellCardTargetMode.AllEnemies
+                        ? "Art/Spellcards/Fireball"
+                        : "Art/Spellcards/Strike";
+            }
+        }
+
+        private static int FirstNumber(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+                return 0;
+
+            int number = 0;
+            bool found = false;
+            for (int index = 0; index < value.Length; index++)
+            {
+                char character = value[index];
+                if (character >= '0' && character <= '9')
+                {
+                    number = number * 10 + (character - '0');
+                    found = true;
+                }
+                else if (found)
+                {
+                    break;
+                }
+            }
+            return number;
         }
     }
 
@@ -437,6 +590,53 @@ namespace Equinox.Planning
             return CurrentHealth - previous;
         }
 
+        public bool CanSpendResources(int mana, int stamina)
+        {
+            return CurrentMana >= Mathf.Max(0, mana) &&
+                   CurrentStamina >= Mathf.Max(0, stamina);
+        }
+
+        public bool TrySpendResources(int mana, int stamina)
+        {
+            int manaCost = Mathf.Max(0, mana);
+            int staminaCost = Mathf.Max(0, stamina);
+            if (!CanSpendResources(manaCost, staminaCost))
+                return false;
+
+            CurrentMana -= manaCost;
+            CurrentStamina -= staminaCost;
+            return true;
+        }
+
+        public int SpendCurrentStamina(int amount)
+        {
+            int spent = Mathf.Min(CurrentStamina, Mathf.Max(0, amount));
+            CurrentStamina -= spent;
+            return spent;
+        }
+
+        public int RestoreCurrentMana(int amount)
+        {
+            CharacterDerivedStats stats = GetDerivedStats();
+            int previous = CurrentMana;
+            CurrentMana = Mathf.Clamp(
+                CurrentMana + Mathf.Max(0, amount),
+                0,
+                stats.MaxMana);
+            return CurrentMana - previous;
+        }
+
+        public int RestoreCurrentStamina(int amount)
+        {
+            CharacterDerivedStats stats = GetDerivedStats();
+            int previous = CurrentStamina;
+            CurrentStamina = Mathf.Clamp(
+                CurrentStamina + Mathf.Max(0, amount),
+                0,
+                stats.MaxStamina);
+            return CurrentStamina - previous;
+        }
+
         public void CompleteLevel(SpellCardDefinition chosenCard)
         {
             Level++;
@@ -490,13 +690,37 @@ namespace Equinox.Planning
                         new PassiveDefinition("Duelist's Focus", "The first attack in each fight is 30% faster.", Red),
                         new PassiveDefinition("Steadfast", "Gain 2 guard while below half health.", Gold),
                         new PassiveDefinition("Commanding Voice", "Allies gain 1 strength for the opening 6 seconds.", Blue)),
-                    new[]
-                    {
-                        new SpellCardDefinition("Kick", "Deal 10 damage to the enemy directly in front.", 3f, Red),
-                        new SpellCardDefinition("Riposte", "Gain 4 guard, then retaliate for 6 damage.", 4f, Gold),
-                        new SpellCardDefinition("Thrust", "Deal 7 damage. Ignores 2 armor.", 2.5f, Red),
-                        new SpellCardDefinition("Rally", "Restore 8 stamina to all allies.", 5f, Green)
-                    },
+                    StartingSpellbook(
+                        DefineSpell(
+                            "skrzetuski_strike",
+                            "Strike",
+                            "Spend 3 stamina to deal 5 damage to the enemy in front.",
+                            2f,
+                            Red,
+                            SpellCardEffectKind.Damage,
+                            SpellCardTargetMode.EnemyInFront,
+                            5,
+                            staminaCost: 3),
+                        DefineSpell(
+                            "skrzetuski_cover",
+                            "Cover",
+                            "Gain 5 guard.",
+                            2f,
+                            Blue,
+                            SpellCardEffectKind.Guard,
+                            SpellCardTargetMode.Self,
+                            5),
+                        DefineSpell(
+                            "skrzetuski_fireball",
+                            "Fireball",
+                            "Spend 10 mana to deal 8 damage to every enemy.",
+                            5f,
+                            Red,
+                            SpellCardEffectKind.Damage,
+                            SpellCardTargetMode.AllEnemies,
+                            8,
+                            manaCost: 10,
+                            rarity: SpellCardRarity.Uncommon)),
                     new[]
                     {
                         new SpellCardDefinition("Shield Bash", "Deal 5 damage and gain 5 guard.", 4f, Blue),
@@ -516,13 +740,37 @@ namespace Equinox.Planning
                         new PassiveDefinition("Silver Tongue", "The first enemy spell is delayed by 1 second.", Blue),
                         new PassiveDefinition("Bottomless Flask", "After every third card, restore 4 health.", Green),
                         new PassiveDefinition("Quick Study", "Start each fight with 8 additional mana.", Violet)),
-                    new[]
-                    {
-                        new SpellCardDefinition("Fireball", "Deal 3 damage to every enemy.", 3f, Red),
-                        new SpellCardDefinition("Mocking Word", "The front enemy deals 3 less damage on its next hit.", 3.5f, Violet),
-                        new SpellCardDefinition("Smoke Veil", "All allies gain 2 guard.", 4f, Blue),
-                        new SpellCardDefinition("Quick Wit", "Draw and immediately play the next card.", 5f, Teal)
-                    },
+                    StartingSpellbook(
+                        DefineSpell(
+                            "zagloba_cutting_remark",
+                            "Cutting Remark",
+                            "Spend 3 mana to deal 4 damage to the enemy in front.",
+                            2.5f,
+                            Violet,
+                            SpellCardEffectKind.Damage,
+                            SpellCardTargetMode.EnemyInFront,
+                            4,
+                            manaCost: 3),
+                        DefineSpell(
+                            "zagloba_meditate",
+                            "Meditate",
+                            "Restore 8 mana.",
+                            3f,
+                            Blue,
+                            SpellCardEffectKind.RestoreMana,
+                            SpellCardTargetMode.Self,
+                            8),
+                        DefineSpell(
+                            "zagloba_healing_draught",
+                            "Healing Draught",
+                            "Spend 8 mana to restore 12 HP.",
+                            5f,
+                            Green,
+                            SpellCardEffectKind.HealHealth,
+                            SpellCardTargetMode.Self,
+                            12,
+                            manaCost: 8,
+                            rarity: SpellCardRarity.Uncommon)),
                     new[]
                     {
                         new SpellCardDefinition("Arc Spark", "Deal 6 damage to a random enemy twice.", 3f, Blue),
@@ -542,13 +790,37 @@ namespace Equinox.Planning
                         new PassiveDefinition("Iron Oath", "Reduce all incoming damage by 1.", Gold),
                         new PassiveDefinition("Long Reach", "Hand attacks may target the second enemy.", Red),
                         new PassiveDefinition("Unmoving", "Cannot be pushed out of party order.", Green)),
-                    new[]
-                    {
-                        new SpellCardDefinition("Sweeping Blow", "Deal 5 damage to the first two enemies.", 4f, Red),
-                        new SpellCardDefinition("Brace", "Gain 8 guard.", 3f, Blue),
-                        new SpellCardDefinition("Overhead Strike", "Deal 13 damage to the front enemy.", 5f, Gold),
-                        new SpellCardDefinition("Last Stand", "Gain 12 guard while below half health.", 6f, Green)
-                    },
+                    StartingSpellbook(
+                        DefineSpell(
+                            "podbipieta_spear_thrust",
+                            "Spear Thrust",
+                            "Spend 5 stamina to deal 9 damage to the enemy in front.",
+                            3f,
+                            Red,
+                            SpellCardEffectKind.Damage,
+                            SpellCardTargetMode.EnemyInFront,
+                            9,
+                            staminaCost: 5),
+                        DefineSpell(
+                            "podbipieta_brace",
+                            "Brace",
+                            "Gain 8 guard.",
+                            3f,
+                            Blue,
+                            SpellCardEffectKind.Guard,
+                            SpellCardTargetMode.Self,
+                            8),
+                        DefineSpell(
+                            "podbipieta_battle_prayer",
+                            "Battle Prayer",
+                            "Spend 8 mana to restore 14 HP.",
+                            5f,
+                            Green,
+                            SpellCardEffectKind.HealHealth,
+                            SpellCardTargetMode.Self,
+                            14,
+                            manaCost: 8,
+                            rarity: SpellCardRarity.Uncommon)),
                     new[]
                     {
                         new SpellCardDefinition("Ground Slam", "Deal 7 damage to all enemies and delay them by 0.5 seconds.", 5f, Red),
@@ -568,13 +840,36 @@ namespace Equinox.Planning
                         new PassiveDefinition("Keen Scent", "Mark the weakest enemy at the start of combat.", Green),
                         new PassiveDefinition("Guard Dog", "Intercept the first hit aimed at the back ally.", Gold),
                         new PassiveDefinition("Predator", "Deal 2 extra damage to wounded enemies.", Red)),
-                    new[]
-                    {
-                        new SpellCardDefinition("Bite", "Deal 6 damage to the front enemy.", 2f, Red),
-                        new SpellCardDefinition("Pounce", "Deal 8 damage to the weakest enemy.", 3.5f, Green),
-                        new SpellCardDefinition("Howl", "All allies gain 2 strength for 5 seconds.", 5f, Blue),
-                        new SpellCardDefinition("Maul", "Deal 11 damage. Apply bleed 2.", 5f, Red)
-                    },
+                    StartingSpellbook(
+                        DefineSpell(
+                            "ogar_bite",
+                            "Bite",
+                            "Spend 3 stamina to deal 6 damage to the enemy in front.",
+                            2f,
+                            Red,
+                            SpellCardEffectKind.Damage,
+                            SpellCardTargetMode.EnemyInFront,
+                            6,
+                            staminaCost: 3),
+                        DefineSpell(
+                            "ogar_lick_wounds",
+                            "Lick Wounds",
+                            "Restore 4 HP.",
+                            3f,
+                            Green,
+                            SpellCardEffectKind.HealHealth,
+                            SpellCardTargetMode.Self,
+                            4),
+                        DefineSpell(
+                            "ogar_hunting_howl",
+                            "Hunting Howl",
+                            "Restore 14 stamina.",
+                            5f,
+                            Gold,
+                            SpellCardEffectKind.RestoreStamina,
+                            SpellCardTargetMode.Self,
+                            14,
+                            rarity: SpellCardRarity.Uncommon)),
                     new[]
                     {
                         new SpellCardDefinition("Rend", "Deal 7 damage and apply bleed 3.", 3.5f, Red),
@@ -594,13 +889,36 @@ namespace Equinox.Planning
                         new PassiveDefinition("Thick Hide", "Reduce the first physical hit by 3.", Gold),
                         new PassiveDefinition("Wild Charge", "The opening attack is played 1 second sooner.", Red),
                         new PassiveDefinition("Forager", "Restore 3 health after every fight.", Green)),
-                    new[]
-                    {
-                        new SpellCardDefinition("Gore", "Deal 8 damage to the front enemy.", 3f, Red),
-                        new SpellCardDefinition("Trample", "Deal 4 damage to the first two enemies.", 4f, Gold),
-                        new SpellCardDefinition("Dig In", "Gain 7 guard.", 4f, Blue),
-                        new SpellCardDefinition("Wild Rush", "Deal 11 damage and lose 2 guard.", 5f, Red)
-                    },
+                    StartingSpellbook(
+                        DefineSpell(
+                            "boruta_gore",
+                            "Gore",
+                            "Spend 4 stamina to deal 8 damage to the enemy in front.",
+                            3f,
+                            Red,
+                            SpellCardEffectKind.Damage,
+                            SpellCardTargetMode.EnemyInFront,
+                            8,
+                            staminaCost: 4),
+                        DefineSpell(
+                            "boruta_dig_in",
+                            "Dig In",
+                            "Gain 7 guard.",
+                            3f,
+                            Blue,
+                            SpellCardEffectKind.Guard,
+                            SpellCardTargetMode.Self,
+                            7),
+                        DefineSpell(
+                            "boruta_mud_bath",
+                            "Mud Bath",
+                            "Restore 12 HP.",
+                            5f,
+                            Green,
+                            SpellCardEffectKind.HealHealth,
+                            SpellCardTargetMode.Self,
+                            12,
+                            rarity: SpellCardRarity.Uncommon)),
                     new[]
                     {
                         new SpellCardDefinition("Mud Armor", "Gain 10 guard.", 5f, Blue),
@@ -617,13 +935,37 @@ namespace Equinox.Planning
                         new PassiveDefinition("Iron Bristles", "Reduce all incoming damage by 1.", Gold),
                         new PassiveDefinition("Unstoppable", "Cannot be moved from formation order.", Red),
                         new PassiveDefinition("Heavy Hooves", "Deal 2 extra damage to armored targets.", Green)),
-                    new[]
-                    {
-                        new SpellCardDefinition("Crushing Gore", "Deal 14 damage to the front enemy.", 5f, Red),
-                        new SpellCardDefinition("Bristle Wall", "Gain 12 guard.", 5f, Blue),
-                        new SpellCardDefinition("Earthshaker", "Deal 5 damage to all enemies.", 6f, Gold),
-                        new SpellCardDefinition("Relentless Step", "Deal 8 damage and gain 4 guard.", 5f, Green)
-                    },
+                    StartingSpellbook(
+                        DefineSpell(
+                            "zelazny_kiel_crushing_gore",
+                            "Crushing Gore",
+                            "Spend 6 stamina to deal 12 damage to the enemy in front.",
+                            4f,
+                            Red,
+                            SpellCardEffectKind.Damage,
+                            SpellCardTargetMode.EnemyInFront,
+                            12,
+                            staminaCost: 6),
+                        DefineSpell(
+                            "zelazny_kiel_bristle_wall",
+                            "Bristle Wall",
+                            "Gain 10 guard.",
+                            4f,
+                            Blue,
+                            SpellCardEffectKind.Guard,
+                            SpellCardTargetMode.Self,
+                            10),
+                        DefineSpell(
+                            "zelazny_kiel_iron_stampede",
+                            "Iron Stampede",
+                            "Spend 12 stamina to deal 7 damage to every enemy.",
+                            6f,
+                            Gold,
+                            SpellCardEffectKind.Damage,
+                            SpellCardTargetMode.AllEnemies,
+                            7,
+                            staminaCost: 12,
+                            rarity: SpellCardRarity.Uncommon)),
                     new[]
                     {
                         new SpellCardDefinition("Iron Stampede", "Deal 9 damage to every enemy.", 7f, Red),
@@ -764,7 +1106,37 @@ namespace Equinox.Planning
                     new PassiveDefinition("Pack Hunter", "Prefers the enemy at the front.", Red),
                     new PassiveDefinition("Low Profile", "Occupies two formation spaces.", Green),
                     null),
-                Array.Empty<SpellCardDefinition>(),
+                StartingSpellbook(
+                    DefineSpell(
+                        "bog_hound_bite",
+                        "Bite",
+                        "Spend 2 stamina to deal 5 damage to the enemy in front.",
+                        2f,
+                        Red,
+                        SpellCardEffectKind.Damage,
+                        SpellCardTargetMode.EnemyInFront,
+                        5,
+                        staminaCost: 2),
+                    DefineSpell(
+                        "bog_hound_pant",
+                        "Pant",
+                        "Restore 5 stamina.",
+                        2.5f,
+                        Gold,
+                        SpellCardEffectKind.RestoreStamina,
+                        SpellCardTargetMode.Self,
+                        5),
+                    DefineSpell(
+                        "bog_hound_pack_pounce",
+                        "Pack Pounce",
+                        "Spend 5 stamina to deal 9 damage to the enemy in front.",
+                        4f,
+                        Green,
+                        SpellCardEffectKind.Damage,
+                        SpellCardTargetMode.EnemyInFront,
+                        9,
+                        staminaCost: 5,
+                        rarity: SpellCardRarity.Uncommon)),
                 Array.Empty<SpellCardDefinition>()));
             hound.Equipment[EquipmentSlotId.Hand1] =
                 new ItemInstance(FindDefinition(itemDefinitions, "wooden_sword"));
@@ -781,7 +1153,37 @@ namespace Equinox.Planning
                     new PassiveDefinition("Thick Hide", "Reduces incoming damage.", Gold),
                     new PassiveDefinition("Gore", "Attacks with heavy tusks.", Red),
                     null),
-                Array.Empty<SpellCardDefinition>(),
+                StartingSpellbook(
+                    DefineSpell(
+                        "marsh_boar_gore",
+                        "Gore",
+                        "Spend 3 stamina to deal 7 damage to the enemy in front.",
+                        3f,
+                        Red,
+                        SpellCardEffectKind.Damage,
+                        SpellCardTargetMode.EnemyInFront,
+                        7,
+                        staminaCost: 3),
+                    DefineSpell(
+                        "marsh_boar_dig_in",
+                        "Dig In",
+                        "Gain 6 guard.",
+                        3f,
+                        Blue,
+                        SpellCardEffectKind.Guard,
+                        SpellCardTargetMode.Self,
+                        6),
+                    DefineSpell(
+                        "marsh_boar_trample",
+                        "Trample",
+                        "Spend 8 stamina to deal 4 damage to every enemy.",
+                        5f,
+                        Gold,
+                        SpellCardEffectKind.Damage,
+                        SpellCardTargetMode.AllEnemies,
+                        4,
+                        staminaCost: 8,
+                        rarity: SpellCardRarity.Uncommon)),
                 Array.Empty<SpellCardDefinition>()));
             boar.Equipment[EquipmentSlotId.Hand1] =
                 new ItemInstance(FindDefinition(itemDefinitions, "short_sword"));
@@ -796,7 +1198,37 @@ namespace Equinox.Planning
                     new PassiveDefinition("Iron Bristles", "Reduces incoming damage.", Gold),
                     new PassiveDefinition("Blood Scent", "Its items never stop charging.", Red),
                     new PassiveDefinition("Unyielding", "Occupies four formation spaces.", Green)),
-                Array.Empty<SpellCardDefinition>(),
+                StartingSpellbook(
+                    DefineSpell(
+                        "iron_tusk_tusk_slam",
+                        "Tusk Slam",
+                        "Spend 5 stamina to deal 11 damage to the enemy in front.",
+                        4f,
+                        Red,
+                        SpellCardEffectKind.Damage,
+                        SpellCardTargetMode.EnemyInFront,
+                        11,
+                        staminaCost: 5),
+                    DefineSpell(
+                        "iron_tusk_stonehide",
+                        "Stonehide",
+                        "Gain 10 guard.",
+                        4f,
+                        Blue,
+                        SpellCardEffectKind.Guard,
+                        SpellCardTargetMode.Self,
+                        10),
+                    DefineSpell(
+                        "iron_tusk_stampede",
+                        "Iron Stampede",
+                        "Spend 10 stamina to deal 7 damage to every enemy.",
+                        6f,
+                        Gold,
+                        SpellCardEffectKind.Damage,
+                        SpellCardTargetMode.AllEnemies,
+                        7,
+                        staminaCost: 10,
+                        rarity: SpellCardRarity.Uncommon)),
                 Array.Empty<SpellCardDefinition>()));
             alpha.Equipment[EquipmentSlotId.Hand1] =
                 new ItemInstance(FindDefinition(itemDefinitions, "two_handed_axe"));
@@ -840,6 +1272,75 @@ namespace Equinox.Planning
             if (definition == null)
                 throw new InvalidOperationException($"Missing item definition '{id}'.");
             return definition;
+        }
+
+        private static SpellCardDefinition DefineSpell(
+            string id,
+            string name,
+            string effect,
+            float seconds,
+            Color accent,
+            SpellCardEffectKind effectKind,
+            SpellCardTargetMode targetMode,
+            int power,
+            int manaCost = 0,
+            int staminaCost = 0,
+            SpellCardRarity rarity = SpellCardRarity.Common,
+            string icon = null)
+        {
+            string resolvedIcon = icon;
+            if (string.IsNullOrWhiteSpace(resolvedIcon))
+            {
+                switch (effectKind)
+                {
+                    case SpellCardEffectKind.Guard:
+                        resolvedIcon = "Art/Spellcards/Guard";
+                        break;
+                    case SpellCardEffectKind.HealHealth:
+                        resolvedIcon = "Art/Spellcards/Heal";
+                        break;
+                    case SpellCardEffectKind.RestoreStamina:
+                        resolvedIcon = "Art/Spellcards/RestoreStamina";
+                        break;
+                    case SpellCardEffectKind.RestoreMana:
+                        resolvedIcon = "Art/Spellcards/RestoreMana";
+                        break;
+                    default:
+                        resolvedIcon =
+                            targetMode == SpellCardTargetMode.AllEnemies
+                                ? "Art/Spellcards/Fireball"
+                                : "Art/Spellcards/Strike";
+                        break;
+                }
+            }
+
+            return new SpellCardDefinition(
+                id,
+                name,
+                effect,
+                seconds,
+                accent,
+                rarity,
+                resolvedIcon,
+                effectKind,
+                targetMode,
+                power,
+                manaCost,
+                staminaCost);
+        }
+
+        private static SpellCardDefinition[] StartingSpellbook(
+            SpellCardDefinition firstCommon,
+            SpellCardDefinition secondCommon,
+            SpellCardDefinition uncommon)
+        {
+            SpellCardDefinition[] deck = new SpellCardDefinition[11];
+            for (int index = 0; index < 5; index++)
+                deck[index] = firstCommon;
+            for (int index = 5; index < 10; index++)
+                deck[index] = secondCommon;
+            deck[10] = uncommon;
+            return deck;
         }
 
         private static PassiveDefinition[] SixPassives(

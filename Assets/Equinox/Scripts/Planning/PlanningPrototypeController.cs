@@ -47,6 +47,7 @@ namespace Equinox.Planning
         private const float FloatingDamageDuration = 0.86f;
         private const float FloatingDamageRise = 76f;
         public const int ItemVisualSortingOrder = 120;
+        public const int CombatSpellCardSortingOrder = 125;
         public const int CombatIndicatorSortingOrder = 130;
         public const int FallenOverlaySortingOrder = 140;
         public const int CharacterStatusSortingOrder = 145;
@@ -80,10 +81,24 @@ namespace Equinox.Planning
             public Color Accent;
         }
 
+        private sealed class CombatSpellIndicator
+        {
+            public CombatSpellSlotRuntimeState Action;
+            public RectTransform Root;
+            public Image Background;
+            public Image Art;
+            public Image Fill;
+            public Text Name;
+            public Text Cost;
+            public Text Charge;
+            public SpellCardDefinition DisplayedCard;
+        }
+
         private enum CharacterStatusKind
         {
             DamageReduction,
             DamageBonus,
+            Guard,
             Fatigue
         }
 
@@ -179,6 +194,9 @@ namespace Equinox.Planning
             new Dictionary<CombatantRuntimeState, GameObject>();
         private readonly Dictionary<CombatItemRuntimeState, CombatItemIndicator> _combatIndicators =
             new Dictionary<CombatItemRuntimeState, CombatItemIndicator>();
+        private readonly Dictionary<CombatSpellSlotRuntimeState, CombatSpellIndicator>
+            _combatSpellIndicators =
+                new Dictionary<CombatSpellSlotRuntimeState, CombatSpellIndicator>();
         private readonly Dictionary<GameObject, CharacterStatusOverlay>
             _characterStatusOverlays =
                 new Dictionary<GameObject, CharacterStatusOverlay>();
@@ -1256,6 +1274,216 @@ namespace Equinox.Planning
             PlaceTopLeft(body.rectTransform, 30f, 56f, 720f, 34f);
         }
 
+        private void ShowSpellbook(CharacterState character)
+        {
+            if (character == null ||
+                _inventoryLocked ||
+                _planningRoot == null ||
+                !_planningRoot.gameObject.activeInHierarchy)
+            {
+                return;
+            }
+
+            _partyManagementOpen = false;
+            _shopOpen = false;
+            _formationLane = null;
+            _reserveGrid = null;
+            _shopStockRoot = null;
+            _shopSellRoot = null;
+            _shopWalletText = null;
+            _partyCapacityText = null;
+            ClearChildren(_managementContent);
+            _managementTitle.text =
+                $"EQUINOX  //  {character.Definition.Name.ToUpperInvariant()} SPELLBOOK";
+
+            int castingSlots = Mathf.Clamp(
+                character.Definition.FormationSize - 1,
+                1,
+                3);
+            Text heading = CreateText(
+                "Spellbook Heading",
+                _managementContent,
+                $"{character.Definition.Name.ToUpperInvariant()}  //  " +
+                $"{character.Spellbook.Count} CARDS  //  " +
+                $"{castingSlots} ACTIVE CASTING " +
+                $"{(castingSlots == 1 ? "SLOT" : "SLOTS")}",
+                19,
+                Ink,
+                TextAnchor.MiddleLeft,
+                FontStyle.Bold);
+            PlaceTopLeft(heading.rectTransform, 0f, 0f, 730f, 42f);
+
+            Text hint = CreateText(
+                "Spellbook Hint",
+                _managementContent,
+                "Five copies of each common card and one green uncommon card. " +
+                "Used cards enter the discard pile; an empty draw pile reshuffles automatically.",
+                12,
+                Muted,
+                TextAnchor.UpperLeft,
+                FontStyle.Italic);
+            PlaceTopLeft(hint.rectTransform, 0f, 42f, 760f, 42f);
+
+            Button close = CreateButton(
+                "Close Spellbook",
+                _managementContent,
+                "BACK TO LODGE",
+                12,
+                Ink,
+                NavigationSurface,
+                ShowMainHub);
+            ConfigureStableButtonSurface(close, NavigationSurface);
+            PlaceTopLeft(
+                close.GetComponent<RectTransform>(),
+                786f,
+                4f,
+                196f,
+                48f);
+
+            RectTransform grid = CreatePanel(
+                "Spellbook Cards",
+                _managementContent,
+                new Color32(14, 18, 24, 255));
+            PlaceTopLeft(grid, 0f, 92f, 982f, 820f);
+            GridLayoutGroup layout =
+                grid.gameObject.AddComponent<GridLayoutGroup>();
+            layout.padding = new RectOffset(8, 8, 8, 8);
+            layout.cellSize = new Vector2(232f, 258f);
+            layout.spacing = new Vector2(8f, 8f);
+            layout.startCorner = GridLayoutGroup.Corner.UpperLeft;
+            layout.startAxis = GridLayoutGroup.Axis.Horizontal;
+            layout.childAlignment = TextAnchor.UpperLeft;
+            layout.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            layout.constraintCount = 4;
+
+            Dictionary<SpellCardDefinition, int> copyNumbers =
+                new Dictionary<SpellCardDefinition, int>();
+            foreach (SpellCardDefinition card in character.Spellbook)
+            {
+                if (card == null)
+                    continue;
+
+                copyNumbers.TryGetValue(card, out int copyNumber);
+                copyNumber++;
+                copyNumbers[card] = copyNumber;
+                CreateSpellbookCard(grid, card, copyNumber);
+            }
+        }
+
+        private void CreateSpellbookCard(
+            RectTransform parent,
+            SpellCardDefinition card,
+            int copyNumber)
+        {
+            bool uncommon = card.Rarity == SpellCardRarity.Uncommon;
+            Color outer = uncommon
+                ? (Color)new Color32(55, 105, 65, 255)
+                : (Color)new Color32(93, 94, 91, 255);
+            Color parchment = uncommon
+                ? (Color)new Color32(184, 211, 163, 255)
+                : (Color)new Color32(215, 204, 174, 255);
+            Color ink = new Color32(46, 38, 29, 255);
+
+            RectTransform cardRoot = CreatePanel(
+                $"{card.Name} {copyNumber}",
+                parent,
+                outer);
+            Outline border = cardRoot.gameObject.AddComponent<Outline>();
+            border.effectColor = uncommon
+                ? (Color)new Color32(112, 218, 126, 255)
+                : (Color)new Color32(158, 154, 142, 255);
+            border.effectDistance = new Vector2(2f, -2f);
+
+            RectTransform page = CreatePanel(
+                "Parchment",
+                cardRoot,
+                parchment);
+            Stretch(page, 7f);
+
+            Image art = CreateImage(
+                "Printed Illustration",
+                page,
+                LoadSprite(card.IconResource),
+                Color.white,
+                true);
+            PlaceTopLeft(art.rectTransform, 10f, 10f, 198f, 90f);
+            art.raycastTarget = false;
+
+            RectTransform wash = CreatePanel(
+                "Ink Wash",
+                art.rectTransform,
+                new Color(card.Accent.r, card.Accent.g, card.Accent.b, 0.14f));
+            Stretch(wash);
+            wash.GetComponent<Image>().raycastTarget = false;
+
+            Text rarity = CreateText(
+                "Rarity",
+                page,
+                uncommon ? "UNCOMMON" : $"COMMON  //  COPY {copyNumber}",
+                9,
+                uncommon
+                    ? (Color)new Color32(31, 103, 45, 255)
+                    : (Color)new Color32(87, 79, 67, 255),
+                TextAnchor.MiddleCenter,
+                FontStyle.Bold);
+            PlaceTopLeft(rarity.rectTransform, 10f, 102f, 198f, 20f);
+
+            Text name = CreateText(
+                "Name",
+                page,
+                card.Name.ToUpperInvariant(),
+                15,
+                ink,
+                TextAnchor.MiddleCenter,
+                FontStyle.Bold);
+            PlaceTopLeft(name.rectTransform, 8f, 122f, 202f, 34f);
+            name.resizeTextForBestFit = true;
+            name.resizeTextMinSize = 11;
+            name.resizeTextMaxSize = 15;
+
+            Text effect = CreateText(
+                "Effect",
+                page,
+                card.Effect,
+                11,
+                ink,
+                TextAnchor.UpperCenter,
+                FontStyle.Normal);
+            PlaceTopLeft(effect.rectTransform, 12f, 158f, 194f, 58f);
+
+            Text timing = CreateText(
+                "Timing and Cost",
+                page,
+                SpellCardTimingAndCost(card),
+                11,
+                new Color32(69, 54, 38, 255),
+                TextAnchor.MiddleCenter,
+                FontStyle.Bold);
+            PlaceTopLeft(timing.rectTransform, 10f, 218f, 198f, 24f);
+        }
+
+        private static string SpellCardTimingAndCost(
+            SpellCardDefinition card)
+        {
+            if (card == null)
+                return string.Empty;
+
+            string cost = string.Empty;
+            if (card.StaminaCost > 0)
+                cost = $"{card.StaminaCost} SP";
+            if (card.ManaCost > 0)
+            {
+                cost =
+                    string.IsNullOrEmpty(cost)
+                        ? $"{card.ManaCost} MP"
+                        : $"{cost} + {card.ManaCost} MP";
+            }
+
+            return string.IsNullOrEmpty(cost)
+                ? $"{card.Seconds:0.#}s  //  NO COST"
+                : $"{card.Seconds:0.#}s  //  {cost}";
+        }
+
         private void ShowShop()
         {
             _partyManagementOpen = false;
@@ -2009,6 +2237,7 @@ namespace Equinox.Planning
                     _battleSlotViews.Add(view);
                 }
             }
+            BindCombatSpellSlots(instance, combatant);
 
             if (!combatant.IsAlive)
                 SetCombatantFallen(combatant);
@@ -2079,6 +2308,7 @@ namespace Equinox.Planning
             _combatantObjects[combatant] = instance;
             BindCharacterData(instance, character);
             BindCombatItemSlots(instance, combatant);
+            BindCombatSpellSlots(instance, combatant);
             if (!combatant.IsAlive)
                 SetCombatantFallen(combatant);
         }
@@ -2126,6 +2356,223 @@ namespace Equinox.Planning
             ApplySizeTwoEquipmentLayout(combatant.Character, characterViews);
             foreach (PlanningItemSlotView view in characterViews)
                 view.Refresh();
+        }
+
+        private void BindCombatSpellSlots(
+            GameObject characterObject,
+            CombatantRuntimeState combatant)
+        {
+            if (characterObject == null || combatant?.Spellbook == null)
+                return;
+
+            Transform itemsCards =
+                FindTransform(characterObject.transform, "ItemsCards");
+            if (itemsCards == null)
+                return;
+
+            List<RectTransform> darkSlots = new List<RectTransform>();
+            foreach (RectTransform rect
+                     in itemsCards.GetComponentsInChildren<RectTransform>(true))
+            {
+                if (rect.gameObject.name.IndexOf(
+                        "ItemSlotDark",
+                        StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    rect.GetComponent<Image>() != null)
+                {
+                    darkSlots.Add(rect);
+                }
+            }
+
+            int count = Mathf.Min(
+                darkSlots.Count,
+                combatant.Spellbook.ActiveSlots.Count);
+            for (int index = 0; index < count; index++)
+            {
+                CombatSpellSlotRuntimeState action =
+                    combatant.Spellbook.ActiveSlots[index];
+                CreateCombatSpellIndicator(darkSlots[index], action);
+            }
+
+            if (count < combatant.Spellbook.ActiveSlots.Count)
+            {
+                Debug.LogWarning(
+                    $"[Equinox] {combatant.Character.Definition.Name} exposes " +
+                    $"{darkSlots.Count} dark card slots but needs " +
+                    $"{combatant.Spellbook.ActiveSlots.Count}.");
+            }
+        }
+
+        private void CreateCombatSpellIndicator(
+            RectTransform slot,
+            CombatSpellSlotRuntimeState action)
+        {
+            if (slot == null || action == null)
+                return;
+
+            RectTransform root = CreatePanel(
+                $"Active Spell {action.SlotIndex + 1}",
+                slot,
+                new Color32(104, 99, 89, 255));
+            Stretch(root, 4f);
+            Canvas canvas = root.gameObject.AddComponent<Canvas>();
+            canvas.overrideSorting = true;
+            canvas.sortingOrder = CombatSpellCardSortingOrder;
+            CanvasGroup group = root.gameObject.AddComponent<CanvasGroup>();
+            group.interactable = false;
+            group.blocksRaycasts = false;
+
+            Image art = CreateImage(
+                "Printed Art",
+                root,
+                null,
+                Color.white,
+                true);
+            PlaceTopLeft(art.rectTransform, 6f, 5f, 80f, 51f);
+            art.raycastTarget = false;
+
+            Image fill = CreatePanel(
+                "Cast Timer",
+                root,
+                new Color32(100, 205, 184, 95)).GetComponent<Image>();
+            fill.raycastTarget = false;
+            fill.rectTransform.anchorMin = Vector2.zero;
+            fill.rectTransform.anchorMax = Vector2.one;
+            fill.rectTransform.offsetMin = Vector2.zero;
+            fill.rectTransform.offsetMax = Vector2.zero;
+
+            Text name = CreateText(
+                "Card Name",
+                root,
+                string.Empty,
+                10,
+                new Color32(43, 35, 27, 255),
+                TextAnchor.MiddleCenter,
+                FontStyle.Bold);
+            PlaceTopLeft(name.rectTransform, 4f, 56f, 84f, 19f);
+            name.resizeTextForBestFit = true;
+            name.resizeTextMinSize = 7;
+            name.resizeTextMaxSize = 10;
+
+            Text cost = CreateText(
+                "Card Cost",
+                root,
+                string.Empty,
+                8,
+                new Color32(57, 47, 36, 255),
+                TextAnchor.MiddleCenter,
+                FontStyle.Bold);
+            PlaceTopLeft(cost.rectTransform, 4f, 75f, 84f, 14f);
+
+            Text charge = CreateText(
+                "Cast Percentage",
+                root,
+                string.Empty,
+                11,
+                Color.white,
+                TextAnchor.MiddleCenter,
+                FontStyle.Bold);
+            Stretch(charge.rectTransform, 2f);
+            Outline outline = charge.gameObject.AddComponent<Outline>();
+            outline.effectColor = new Color32(0, 0, 0, 235);
+            outline.effectDistance = new Vector2(1f, -1f);
+
+            CombatSpellIndicator indicator = new CombatSpellIndicator
+            {
+                Action = action,
+                Root = root,
+                Background = root.GetComponent<Image>(),
+                Art = art,
+                Fill = fill,
+                Name = name,
+                Cost = cost,
+                Charge = charge
+            };
+            _combatSpellIndicators[action] = indicator;
+            UpdateCombatSpellIndicator(indicator);
+        }
+
+        private void UpdateCombatSpellIndicator(
+            CombatSpellIndicator indicator)
+        {
+            if (indicator?.Action == null || indicator.Root == null)
+                return;
+
+            SpellCardDefinition card = indicator.Action.Card;
+            bool ownerAlive = indicator.Action.Owner.IsAlive;
+            indicator.Root.gameObject.SetActive(card != null);
+            if (card == null)
+                return;
+
+            if (!ReferenceEquals(indicator.DisplayedCard, card))
+            {
+                indicator.DisplayedCard = card;
+                bool uncommon =
+                    card.Rarity == SpellCardRarity.Uncommon;
+                indicator.Background.color = uncommon
+                    ? (Color)new Color32(112, 164, 102, 255)
+                    : (Color)new Color32(184, 174, 148, 255);
+                indicator.Art.sprite = LoadSprite(card.IconResource);
+                indicator.Name.text = card.Name.ToUpperInvariant();
+                indicator.Cost.text = SpellCardShortCost(card);
+            }
+
+            float charge = ownerAlive
+                ? Mathf.Clamp01(indicator.Action.Charge01)
+                : 0f;
+            RectTransform fillRect = indicator.Fill.rectTransform;
+            fillRect.anchorMin = Vector2.zero;
+            fillRect.anchorMax = new Vector2(1f, charge);
+            fillRect.offsetMin = Vector2.zero;
+            fillRect.offsetMax = Vector2.zero;
+
+            bool canPay =
+                indicator.Action.Owner.Character.CanSpendResources(
+                    card.ManaCost,
+                    card.StaminaCost);
+            bool flashing =
+                ownerAlive &&
+                _battle != null &&
+                _battle.ElapsedSeconds - indicator.Action.LastCastTime <= 0.18f;
+            Color fillColor = flashing
+                ? Color.white
+                : canPay
+                    ? card.Accent
+                    : Red;
+            fillColor.a = flashing ? 0.78f : 0.42f;
+            indicator.Fill.color = fillColor;
+            indicator.Charge.text =
+                !ownerAlive
+                    ? "INACTIVE"
+                    : charge >= 0.999f && !canPay
+                        ? $"NEEDS\n{SpellCardShortCost(card)}"
+                        : $"{Mathf.RoundToInt(charge * 100f)}%";
+        }
+
+        private static string SpellCardShortCost(
+            SpellCardDefinition card)
+        {
+            if (card == null)
+                return string.Empty;
+            if (card.ManaCost > 0 && card.StaminaCost > 0)
+                return $"{card.ManaCost}MP+{card.StaminaCost}SP";
+            if (card.ManaCost > 0)
+                return $"{card.ManaCost} MP";
+            if (card.StaminaCost > 0)
+                return $"{card.StaminaCost} SP";
+            return "FREE";
+        }
+
+        private void ClearCombatSpellIndicators()
+        {
+            foreach (CombatSpellIndicator indicator
+                     in _combatSpellIndicators.Values)
+            {
+                if (indicator?.Root == null)
+                    continue;
+                indicator.Root.gameObject.SetActive(false);
+                Destroy(indicator.Root.gameObject);
+            }
+            _combatSpellIndicators.Clear();
         }
 
         private void RebuildBattleItemPresentationAfterLayout()
@@ -2337,6 +2784,11 @@ namespace Equinox.Planning
 
             foreach (CombatItemIndicator indicator in _combatIndicators.Values)
                 UpdateCombatItemIndicator(indicator);
+            foreach (CombatSpellIndicator indicator
+                     in _combatSpellIndicators.Values)
+            {
+                UpdateCombatSpellIndicator(indicator);
+            }
         }
 
         private void ToggleBattlePause()
@@ -2404,17 +2856,19 @@ namespace Equinox.Planning
                 return;
 
             if (combatEvent.Kind == JourneyCombatEventKind.Attack &&
-                combatEvent.Target != null &&
-                combatEvent.Amount > 0)
+                combatEvent.Target != null)
             {
                 float projectileImpactDelay =
                     SpawnCombatItemProjectile(
                         combatEvent.ItemAction,
                         combatEvent.Target);
-                SpawnFloatingDamageNumber(
-                    combatEvent.Target,
-                    combatEvent.Amount,
-                    projectileImpactDelay);
+                if (combatEvent.Amount > 0)
+                {
+                    SpawnFloatingDamageNumber(
+                        combatEvent.Target,
+                        combatEvent.Amount,
+                        projectileImpactDelay);
+                }
             }
 
             string line =
@@ -2910,6 +3364,20 @@ namespace Equinox.Planning
                     indicator.Root.gameObject.SetActive(false);
                 }
             }
+            if (combatant.Spellbook != null)
+            {
+                foreach (CombatSpellSlotRuntimeState action
+                         in combatant.Spellbook.ActiveSlots)
+                {
+                    if (_combatSpellIndicators.TryGetValue(
+                            action,
+                            out CombatSpellIndicator indicator) &&
+                        indicator?.Root != null)
+                    {
+                        indicator.Root.gameObject.SetActive(false);
+                    }
+                }
+            }
 
             RectTransform viewRect = view.GetComponent<RectTransform>();
             RectTransform wrapper =
@@ -3098,6 +3566,7 @@ namespace Equinox.Planning
             _battlePaused = false;
             _battleLayoutRefreshFramesRemaining = 0;
             ClearCombatItemIndicators();
+            ClearCombatSpellIndicators();
             ClearCombatEffects();
             if (_battlePauseButton != null)
                 _battlePauseButton.interactable = false;
@@ -3401,6 +3870,7 @@ namespace Equinox.Planning
             _battleSlotViews.Clear();
             _combatantObjects.Clear();
             ClearCombatItemIndicators();
+            ClearCombatSpellIndicators();
             ClearCombatEffects();
             _enemyExitAnimations.Clear();
             _enemyReflowAnimations.Clear();
@@ -4320,7 +4790,83 @@ namespace Equinox.Planning
                 character.CurrentStamina,
                 stats.MaxStamina);
             BindExperience(characterObject.transform, definition.Experience01);
+            BindSpellbookButton(characterObject, character);
             RefreshCharacterStatuses(characterObject, character, stats);
+        }
+
+        private void BindSpellbookButton(
+            GameObject characterObject,
+            CharacterState character)
+        {
+            if (characterObject == null || character == null)
+                return;
+
+            Image book =
+                FindImage(characterObject.transform, "CardsDeckImage");
+            if (book == null)
+                return;
+
+            Button button = book.GetComponent<Button>();
+            if (button == null)
+                button = book.gameObject.AddComponent<Button>();
+            button.targetGraphic = book;
+            button.onClick.RemoveAllListeners();
+
+            bool enemyView =
+                characterObject.name.IndexOf(
+                    "Enemy",
+                    StringComparison.OrdinalIgnoreCase) >= 0;
+            bool canOpen = !_inventoryLocked && !enemyView;
+            button.interactable = canOpen;
+            if (canOpen)
+            {
+                CharacterState captured = character;
+                button.onClick.AddListener(() => ShowSpellbook(captured));
+            }
+
+            ColorBlock colors = button.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor =
+                new Color32(255, 239, 174, 255);
+            colors.pressedColor =
+                new Color32(210, 180, 105, 255);
+            colors.selectedColor = colors.highlightedColor;
+            colors.disabledColor = Color.white;
+            colors.colorMultiplier = 1f;
+            colors.fadeDuration = 0.08f;
+            button.colors = colors;
+
+            Transform badgeTransform =
+                book.transform.Find("Equinox Spellbook Count");
+            Text count = null;
+            if (badgeTransform != null)
+                count = badgeTransform.GetComponentInChildren<Text>(true);
+            if (count == null)
+            {
+                RectTransform badge = CreatePanel(
+                    "Equinox Spellbook Count",
+                    book.transform,
+                    new Color32(33, 27, 21, 235));
+                PlaceBottomRight(badge, 3f, 3f, 36f, 24f);
+                Outline badgeOutline =
+                    badge.gameObject.AddComponent<Outline>();
+                badgeOutline.effectColor =
+                    new Color32(226, 190, 88, 255);
+                badgeOutline.effectDistance = new Vector2(1f, -1f);
+
+                count = CreateText(
+                    "Count",
+                    badge,
+                    string.Empty,
+                    12,
+                    Ink,
+                    TextAnchor.MiddleCenter,
+                    FontStyle.Bold);
+                Stretch(count.rectTransform, 1f);
+            }
+
+            count.text = character.Spellbook.Count.ToString();
+            count.raycastTarget = false;
         }
 
         private void RefreshCharacterStatuses(
@@ -4338,6 +4884,10 @@ namespace Equinox.Planning
 
             bool hasDamageReduction = stats.DamageReduction > 0;
             bool hasDamageBonus = stats.FlatDamageBonus > 0;
+            CombatantRuntimeState combatant =
+                FindRuntimeCombatant(character);
+            int guard = combatant != null ? combatant.Guard : 0;
+            bool hasGuard = guard > 0;
             bool hasFatigue = character.CurrentHealth <= 0;
 
             SetCharacterStatus(
@@ -4358,6 +4908,14 @@ namespace Equinox.Planning
                 true);
             SetCharacterStatus(
                 overlay,
+                CharacterStatusKind.Guard,
+                hasGuard,
+                guard,
+                "\u25C8",
+                new Color32(92, 202, 232, 255),
+                true);
+            SetCharacterStatus(
+                overlay,
                 CharacterStatusKind.Fatigue,
                 hasFatigue,
                 1,
@@ -4366,10 +4924,29 @@ namespace Equinox.Planning
                 false);
 
             bool hasAnyStatus =
-                hasDamageReduction || hasDamageBonus || hasFatigue;
+                hasDamageReduction || hasDamageBonus || hasGuard || hasFatigue;
             overlay.Root.gameObject.SetActive(hasAnyStatus);
             if (hasAnyStatus)
                 LayoutRebuilder.MarkLayoutForRebuild(overlay.Root);
+        }
+
+        private CombatantRuntimeState FindRuntimeCombatant(
+            CharacterState character)
+        {
+            if (_battle == null || character == null)
+                return null;
+
+            foreach (CombatantRuntimeState combatant in _battle.Players)
+            {
+                if (ReferenceEquals(combatant.Character, character))
+                    return combatant;
+            }
+            foreach (CombatantRuntimeState combatant in _battle.Enemies)
+            {
+                if (ReferenceEquals(combatant.Character, character))
+                    return combatant;
+            }
+            return null;
         }
 
         private CharacterStatusOverlay GetOrCreateCharacterStatusOverlay(
@@ -5913,6 +6490,22 @@ namespace Equinox.Planning
                     return image;
             }
 
+            return null;
+        }
+
+        private static Transform FindTransform(
+            Transform root,
+            string objectName)
+        {
+            if (root == null)
+                return null;
+
+            foreach (Transform child
+                     in root.GetComponentsInChildren<Transform>(true))
+            {
+                if (child.gameObject.name == objectName)
+                    return child;
+            }
             return null;
         }
 

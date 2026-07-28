@@ -16,6 +16,7 @@ namespace Equinox.Planning
         Attack,
         Guard,
         Heal,
+        Restore,
         Fallen
     }
 
@@ -26,6 +27,7 @@ namespace Equinox.Planning
         public CombatantRuntimeState Actor { get; }
         public CombatantRuntimeState Target { get; }
         public CombatItemRuntimeState ItemAction { get; }
+        public CombatSpellSlotRuntimeState SpellAction { get; }
         public int Amount { get; }
         public string Message { get; }
 
@@ -35,6 +37,7 @@ namespace Equinox.Planning
             CombatantRuntimeState actor,
             CombatantRuntimeState target,
             CombatItemRuntimeState itemAction,
+            CombatSpellSlotRuntimeState spellAction,
             int amount,
             string message)
         {
@@ -43,6 +46,7 @@ namespace Equinox.Planning
             Actor = actor;
             Target = target;
             ItemAction = itemAction;
+            SpellAction = spellAction;
             Amount = amount;
             Message = message;
         }
@@ -129,6 +133,144 @@ namespace Equinox.Planning
         public float EffectiveCooldown => BaseCooldown;
     }
 
+    public sealed class CombatSpellSlotRuntimeState
+    {
+        public CombatantRuntimeState Owner { get; }
+        public int SlotIndex { get; }
+        public SpellCardDefinition Card { get; internal set; }
+        public float Elapsed { get; internal set; }
+        public float Charge01 { get; internal set; }
+        public float LastCastTime { get; internal set; } = -100f;
+
+        public int OriginFormationSlot =>
+            Owner.FormationStart +
+            Mathf.Clamp(
+                SlotIndex + 1,
+                0,
+                Mathf.Max(0, Owner.Character.Definition.FormationSize - 1));
+
+        public CombatSpellSlotRuntimeState(
+            CombatantRuntimeState owner,
+            int slotIndex,
+            SpellCardDefinition card)
+        {
+            Owner = owner;
+            SlotIndex = Mathf.Max(0, slotIndex);
+            Card = card;
+        }
+    }
+
+    public sealed class CombatSpellbookRuntimeState
+    {
+        private readonly System.Random _random;
+        private readonly List<SpellCardDefinition> _drawPile =
+            new List<SpellCardDefinition>();
+        private readonly List<SpellCardDefinition> _discardPile =
+            new List<SpellCardDefinition>();
+
+        public CombatantRuntimeState Owner { get; }
+        public List<CombatSpellSlotRuntimeState> ActiveSlots { get; } =
+            new List<CombatSpellSlotRuntimeState>();
+        public int DrawPileCount => _drawPile.Count;
+        public int DiscardPileCount => _discardPile.Count;
+        public int ShuffleCount { get; private set; }
+
+        public CombatSpellbookRuntimeState(CombatantRuntimeState owner)
+        {
+            Owner = owner;
+            _random = new System.Random(StableSeed(owner));
+            if (owner?.Character?.Spellbook != null)
+            {
+                foreach (SpellCardDefinition card
+                         in owner.Character.Spellbook)
+                {
+                    if (card != null)
+                        _drawPile.Add(card);
+                }
+            }
+
+            Shuffle(_drawPile);
+            int castingSlots = Mathf.Clamp(
+                (owner?.Character?.Definition?.FormationSize ?? 2) - 1,
+                1,
+                3);
+            for (int index = 0; index < castingSlots; index++)
+            {
+                ActiveSlots.Add(
+                    new CombatSpellSlotRuntimeState(
+                        owner,
+                        index,
+                        DrawCard()));
+            }
+        }
+
+        public void DiscardAndDraw(CombatSpellSlotRuntimeState slot)
+        {
+            if (slot == null || !ActiveSlots.Contains(slot))
+                return;
+
+            if (slot.Card != null)
+                _discardPile.Add(slot.Card);
+            slot.Card = null;
+            if (_drawPile.Count > 0)
+            {
+                slot.Card = DrawCard();
+                return;
+            }
+
+            foreach (CombatSpellSlotRuntimeState active in ActiveSlots)
+            {
+                if (active.Card != null)
+                    return;
+            }
+
+            if (_discardPile.Count == 0)
+                return;
+
+            _drawPile.AddRange(_discardPile);
+            _discardPile.Clear();
+            Shuffle(_drawPile);
+            ShuffleCount++;
+            foreach (CombatSpellSlotRuntimeState active in ActiveSlots)
+                active.Card = DrawCard();
+        }
+
+        private SpellCardDefinition DrawCard()
+        {
+            if (_drawPile.Count == 0)
+                return null;
+
+            int last = _drawPile.Count - 1;
+            SpellCardDefinition card = _drawPile[last];
+            _drawPile.RemoveAt(last);
+            return card;
+        }
+
+        private void Shuffle(List<SpellCardDefinition> cards)
+        {
+            for (int index = cards.Count - 1; index > 0; index--)
+            {
+                int other = _random.Next(index + 1);
+                SpellCardDefinition swap = cards[index];
+                cards[index] = cards[other];
+                cards[other] = swap;
+            }
+        }
+
+        private static int StableSeed(CombatantRuntimeState owner)
+        {
+            unchecked
+            {
+                int seed = owner?.IsPlayer == true ? 37 : 73;
+                string id = owner?.Character?.Definition?.Id ?? string.Empty;
+                for (int index = 0; index < id.Length; index++)
+                    seed = seed * 31 + id[index];
+                seed = seed * 31 + (owner?.FormationStart ?? 0);
+                return seed;
+            }
+        }
+    }
+
     public sealed class CombatantRuntimeState
     {
         public CharacterState Character { get; }
@@ -138,8 +280,16 @@ namespace Equinox.Planning
         public bool FirstHitProtectionAvailable { get; internal set; } = true;
         public List<CombatItemRuntimeState> ItemActions { get; } =
             new List<CombatItemRuntimeState>();
+        public CombatSpellbookRuntimeState Spellbook { get; }
 
         public bool IsAlive => Character.CurrentHealth > 0;
+
+        public int GainGuard(int amount)
+        {
+            int gained = Mathf.Max(0, amount);
+            Guard += gained;
+            return gained;
+        }
 
         public CombatantRuntimeState(
             CharacterState character,
@@ -165,6 +315,8 @@ namespace Equinox.Planning
                             entry.Key));
                 }
             }
+
+            Spellbook = new CombatSpellbookRuntimeState(this);
         }
     }
 
@@ -332,7 +484,175 @@ namespace Equinox.Planning
                             break;
                     }
                 }
+
+                if (actor.IsAlive &&
+                    Outcome == JourneyBattleOutcome.Running)
+                {
+                    ProcessSpellbook(actor, opponents, deltaSeconds);
+                }
             }
+        }
+
+        private void ProcessSpellbook(
+            CombatantRuntimeState actor,
+            List<CombatantRuntimeState> opponents,
+            float deltaSeconds)
+        {
+            if (actor?.Spellbook == null)
+                return;
+
+            foreach (CombatSpellSlotRuntimeState action
+                     in actor.Spellbook.ActiveSlots)
+            {
+                if (!actor.IsAlive ||
+                    Outcome != JourneyBattleOutcome.Running)
+                {
+                    break;
+                }
+                if (action?.Card == null)
+                    continue;
+
+                action.Elapsed += deltaSeconds;
+                while (action.Card != null &&
+                       action.Elapsed >= action.Card.Seconds &&
+                       actor.IsAlive &&
+                       Outcome == JourneyBattleOutcome.Running)
+                {
+                    SpellCardDefinition playedCard = action.Card;
+                    if (!ExecuteSpellAction(action, opponents))
+                    {
+                        action.Elapsed = playedCard.Seconds;
+                        break;
+                    }
+
+                    action.Elapsed -= playedCard.Seconds;
+                    action.LastCastTime = ElapsedSeconds;
+                    actor.Spellbook.DiscardAndDraw(action);
+                    EvaluateOutcome();
+                }
+            }
+        }
+
+        private bool ExecuteSpellAction(
+            CombatSpellSlotRuntimeState action,
+            List<CombatantRuntimeState> opponents)
+        {
+            SpellCardDefinition card = action?.Card;
+            if (card == null ||
+                !action.Owner.Character.CanSpendResources(
+                    card.ManaCost,
+                    card.StaminaCost))
+            {
+                return false;
+            }
+
+            List<CombatantRuntimeState> damageTargets = null;
+            if (card.EffectKind == SpellCardEffectKind.Damage)
+            {
+                damageTargets = SelectSpellTargets(action, opponents);
+                if (damageTargets.Count == 0)
+                    return false;
+            }
+
+            if (!action.Owner.Character.TrySpendResources(
+                    card.ManaCost,
+                    card.StaminaCost))
+            {
+                return false;
+            }
+
+            switch (card.EffectKind)
+            {
+                case SpellCardEffectKind.Damage:
+                    foreach (CombatantRuntimeState target in damageTargets)
+                        ResolveSpellDamage(action, target);
+                    break;
+                case SpellCardEffectKind.Guard:
+                {
+                    int gained = action.Owner.GainGuard(card.Power);
+                    RaiseSpell(
+                        JourneyCombatEventKind.Guard,
+                        action.Owner,
+                        action.Owner,
+                        action,
+                        gained,
+                        $"{action.Owner.Character.Definition.Name} casts " +
+                        $"{card.Name} and gains {gained} guard.");
+                    break;
+                }
+                case SpellCardEffectKind.HealHealth:
+                {
+                    int restored =
+                        action.Owner.Character.HealCurrentHealth(card.Power);
+                    RaiseSpell(
+                        JourneyCombatEventKind.Heal,
+                        action.Owner,
+                        action.Owner,
+                        action,
+                        restored,
+                        $"{action.Owner.Character.Definition.Name} casts " +
+                        $"{card.Name} and restores {restored} HP.");
+                    break;
+                }
+                case SpellCardEffectKind.RestoreStamina:
+                {
+                    int restored =
+                        action.Owner.Character.RestoreCurrentStamina(card.Power);
+                    RaiseSpell(
+                        JourneyCombatEventKind.Restore,
+                        action.Owner,
+                        action.Owner,
+                        action,
+                        restored,
+                        $"{action.Owner.Character.Definition.Name} casts " +
+                        $"{card.Name} and restores {restored} stamina.");
+                    break;
+                }
+                case SpellCardEffectKind.RestoreMana:
+                {
+                    int restored =
+                        action.Owner.Character.RestoreCurrentMana(card.Power);
+                    RaiseSpell(
+                        JourneyCombatEventKind.Restore,
+                        action.Owner,
+                        action.Owner,
+                        action,
+                        restored,
+                        $"{action.Owner.Character.Definition.Name} casts " +
+                        $"{card.Name} and restores {restored} mana.");
+                    break;
+                }
+            }
+
+            return true;
+        }
+
+        private static List<CombatantRuntimeState> SelectSpellTargets(
+            CombatSpellSlotRuntimeState action,
+            IReadOnlyList<CombatantRuntimeState> opponents)
+        {
+            if (action?.Card == null)
+                return new List<CombatantRuntimeState>();
+
+            if (action.Card.TargetMode == SpellCardTargetMode.AllEnemies)
+            {
+                List<CombatantRuntimeState> all =
+                    new List<CombatantRuntimeState>();
+                if (opponents != null)
+                {
+                    foreach (CombatantRuntimeState target in opponents)
+                    {
+                        if (target?.IsAlive == true)
+                            all.Add(target);
+                    }
+                }
+                return all;
+            }
+
+            return CombatTargetSelector.SelectTargetsAtSlot(
+                action.OriginFormationSlot,
+                opponents,
+                new ItemTargetingRule());
         }
 
         private void ExecuteAction(
@@ -379,8 +699,7 @@ namespace Equinox.Planning
             CharacterDerivedStats targetStats = target.Character.GetDerivedStats();
             int damage = Mathf.Max(1, outgoingDamage - targetStats.DamageReduction);
 
-            int absorbed = Mathf.Min(target.Guard, damage);
-            target.Guard -= absorbed;
+            int absorbed = AbsorbWithGuard(target, damage);
             int healthDamage = damage - absorbed;
             int dealt = target.Character.TakeDamage(healthDamage);
 
@@ -389,7 +708,10 @@ namespace Equinox.Planning
                 ? $" ({armorBlocked} reduced by armor)"
                 : string.Empty;
             if (absorbed > 0)
-                defenseText += $" ({absorbed} blocked by guard)";
+            {
+                defenseText +=
+                    $" ({absorbed} blocked by guard for {absorbed} stamina)";
+            }
             string activeText = activeBonusPercent > 0
                 ? $" [FOURTH HIT +{activeBonusPercent}%]"
                 : string.Empty;
@@ -415,6 +737,78 @@ namespace Equinox.Planning
                 if (!target.IsPlayer)
                     ReflowLivingEnemies();
             }
+        }
+
+        private void ResolveSpellDamage(
+            CombatSpellSlotRuntimeState action,
+            CombatantRuntimeState target)
+        {
+            if (action?.Card == null || target == null || !target.IsAlive)
+                return;
+
+            CharacterDerivedStats ownerStats =
+                action.Owner.Character.GetDerivedStats();
+            int outgoingDamage =
+                action.Card.Power + ownerStats.FlatDamageBonus;
+            CharacterDerivedStats targetStats =
+                target.Character.GetDerivedStats();
+            int damage = Mathf.Max(
+                1,
+                outgoingDamage - targetStats.DamageReduction);
+            int absorbed = AbsorbWithGuard(target, damage);
+            int dealt = target.Character.TakeDamage(damage - absorbed);
+
+            int armorBlocked = Mathf.Max(0, outgoingDamage - damage);
+            string defenseText = armorBlocked > 0
+                ? $" ({armorBlocked} reduced by armor)"
+                : string.Empty;
+            if (absorbed > 0)
+            {
+                defenseText +=
+                    $" ({absorbed} blocked by guard for {absorbed} stamina)";
+            }
+
+            RaiseSpell(
+                JourneyCombatEventKind.Attack,
+                action.Owner,
+                target,
+                action,
+                dealt,
+                $"{action.Owner.Character.Definition.Name} casts " +
+                $"{action.Card.Name} on {target.Character.Definition.Name} " +
+                $"for {dealt}{defenseText}.");
+
+            if (!target.IsAlive)
+            {
+                RaiseSpell(
+                    JourneyCombatEventKind.Fallen,
+                    action.Owner,
+                    target,
+                    action,
+                    0,
+                    $"{target.Character.Definition.Name} has fallen.");
+
+                if (!target.IsPlayer)
+                    ReflowLivingEnemies();
+            }
+        }
+
+        private static int AbsorbWithGuard(
+            CombatantRuntimeState target,
+            int incomingDamage)
+        {
+            if (target == null || incomingDamage <= 0)
+                return 0;
+
+            int absorbed = Mathf.Min(
+                incomingDamage,
+                Mathf.Min(
+                    Mathf.Max(0, target.Guard),
+                    target.Character.CurrentStamina));
+            int staminaSpent =
+                target.Character.SpendCurrentStamina(absorbed);
+            target.Guard = Mathf.Max(0, target.Guard - staminaSpent);
+            return staminaSpent;
         }
 
         private int AdvanceWeaponHitCounters(
@@ -470,6 +864,19 @@ namespace Equinox.Planning
                             action.Elapsed / Mathf.Max(0.01f, action.EffectiveCooldown));
                     }
                 }
+
+                if (combatant.Spellbook == null)
+                    continue;
+                foreach (CombatSpellSlotRuntimeState spell
+                         in combatant.Spellbook.ActiveSlots)
+                {
+                    spell.Charge01 =
+                        spell.Card == null
+                            ? 0f
+                            : Mathf.Clamp01(
+                                spell.Elapsed /
+                                Mathf.Max(0.01f, spell.Card.Seconds));
+                }
             }
         }
 
@@ -513,6 +920,27 @@ namespace Equinox.Planning
                     kind,
                     actor,
                     target,
+                    action,
+                    null,
+                    amount,
+                    message));
+        }
+
+        private void RaiseSpell(
+            JourneyCombatEventKind kind,
+            CombatantRuntimeState actor,
+            CombatantRuntimeState target,
+            CombatSpellSlotRuntimeState action,
+            int amount,
+            string message)
+        {
+            EventRaised?.Invoke(
+                new JourneyCombatEvent(
+                    ElapsedSeconds,
+                    kind,
+                    actor,
+                    target,
+                    null,
                     action,
                     amount,
                     message));

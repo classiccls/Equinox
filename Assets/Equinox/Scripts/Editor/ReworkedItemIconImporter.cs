@@ -8,6 +8,8 @@ namespace Equinox.Planning.Editor
     {
         private const string IconFolder =
             "Assets/Equinox/Resources/Art/Items/Reworked";
+        private const string SpellcardFolder =
+            "Assets/Equinox/Resources/Art/Spellcards";
 
         [InitializeOnLoadMethod]
         private static void QueueExistingIconCheck()
@@ -18,7 +20,7 @@ namespace Equinox.Planning.Editor
 
         private void OnPreprocessTexture()
         {
-            if (!assetPath.StartsWith(IconFolder))
+            if (!IsManagedArtPath(assetPath))
                 return;
 
             ApplySettings((TextureImporter)assetImporter);
@@ -27,7 +29,9 @@ namespace Equinox.Planning.Editor
         private static void EnsureExistingIcons()
         {
             string[] guids =
-                AssetDatabase.FindAssets("t:Texture2D", new[] { IconFolder });
+                AssetDatabase.FindAssets(
+                    "t:Texture2D",
+                    new[] { IconFolder, SpellcardFolder });
             foreach (string guid in guids)
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);
@@ -36,6 +40,12 @@ namespace Equinox.Planning.Editor
                 if (importer != null && ApplySettings(importer))
                     importer.SaveAndReimport();
             }
+        }
+
+        private static bool IsManagedArtPath(string path)
+        {
+            return path.StartsWith(IconFolder) ||
+                   path.StartsWith(SpellcardFolder);
         }
 
         private static bool ApplySettings(TextureImporter importer)
