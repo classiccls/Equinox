@@ -42,10 +42,15 @@ namespace Equinox.Planning
         private const float EnemyExitDuration = 0.52f;
         private const float EnemyExitDistance = 920f;
         private const float EnemyReflowDuration = 0.34f;
+        private const float CombatProjectileMinimumDuration = 0.30f;
+        private const float CombatProjectileMaximumDuration = 0.48f;
+        private const float FloatingDamageDuration = 0.86f;
+        private const float FloatingDamageRise = 76f;
         public const int ItemVisualSortingOrder = 120;
         public const int CombatIndicatorSortingOrder = 130;
         public const int FallenOverlaySortingOrder = 140;
         public const int CharacterStatusSortingOrder = 145;
+        public const int CombatEffectSortingOrder = 148;
         public const int DragGhostSortingOrder = 150;
         public const int CombatBackpackSortingOrder = 155;
         public const int CombatBackpackItemSortingOrder = 156;
@@ -115,6 +120,27 @@ namespace Equinox.Planning
             public float Elapsed;
         }
 
+        private sealed class FloatingDamageAnimation
+        {
+            public RectTransform Root;
+            public CanvasGroup CanvasGroup;
+            public Vector2 StartPosition;
+            public float Delay;
+            public float Elapsed;
+        }
+
+        private sealed class CombatItemProjectileAnimation
+        {
+            public RectTransform Root;
+            public CanvasGroup CanvasGroup;
+            public Vector2 StartPosition;
+            public Vector2 EndPosition;
+            public float ArcHeight;
+            public float Duration;
+            public float SpinDegrees;
+            public float Elapsed;
+        }
+
         private sealed class ItemPlacement
         {
             public bool IsBackpack;
@@ -161,6 +187,11 @@ namespace Equinox.Planning
         private readonly Dictionary<RectTransform, EnemyReflowAnimation>
             _enemyReflowAnimations =
                 new Dictionary<RectTransform, EnemyReflowAnimation>();
+        private readonly List<FloatingDamageAnimation> _floatingDamageAnimations =
+            new List<FloatingDamageAnimation>();
+        private readonly List<CombatItemProjectileAnimation>
+            _combatItemProjectileAnimations =
+                new List<CombatItemProjectileAnimation>();
         private readonly List<PlanningItemSlotView> _slotViews = new List<PlanningItemSlotView>();
         private readonly List<PlanningItemSlotView> _partySlotViews = new List<PlanningItemSlotView>();
         private readonly List<PlanningItemSlotView> _battleSlotViews = new List<PlanningItemSlotView>();
@@ -177,6 +208,7 @@ namespace Equinox.Planning
         private RectTransform _battleRoot;
         private RectTransform _battleEnemyRoot;
         private RectTransform _battlePlayerRoot;
+        private RectTransform _combatEffectsLayer;
         private RectTransform _managementContent;
         private RectTransform _formationLane;
         private RectTransform _reserveGrid;
@@ -300,6 +332,7 @@ namespace Equinox.Planning
             float presentationDelta = _battlePaused ? 0f : Time.deltaTime;
             UpdateEnemyExitAnimations(presentationDelta);
             UpdateEnemyReflowAnimations(presentationDelta);
+            UpdateCombatEffects(presentationDelta);
 
             if (_battleRunning && !_battlePaused)
                 UpdateBattle(Time.deltaTime);
@@ -1805,6 +1838,7 @@ namespace Equinox.Planning
             _battleRoot = CreatePanel("First Journey Battle", canvasRect, Background);
             Stretch(_battleRoot);
             _battleRoot.SetSiblingIndex(_planningRoot.GetSiblingIndex() + 1);
+            BuildCombatEffectsLayer();
 
             // The lodge formation is the visual backbone of the game. Move the
             // actual party hierarchy into combat instead of rebuilding scaled
@@ -2272,7 +2306,9 @@ namespace Equinox.Planning
             if (_battle == null ||
                 _journeyResolved ||
                 _battle.Outcome == JourneyBattleOutcome.Running ||
-                _enemyExitAnimations.Count > 0)
+                _enemyExitAnimations.Count > 0 ||
+                _floatingDamageAnimations.Count > 0 ||
+                _combatItemProjectileAnimations.Count > 0)
             {
                 return;
             }
@@ -2367,6 +2403,20 @@ namespace Equinox.Planning
             if (combatEvent == null)
                 return;
 
+            if (combatEvent.Kind == JourneyCombatEventKind.Attack &&
+                combatEvent.Target != null &&
+                combatEvent.Amount > 0)
+            {
+                float projectileImpactDelay =
+                    SpawnCombatItemProjectile(
+                        combatEvent.ItemAction,
+                        combatEvent.Target);
+                SpawnFloatingDamageNumber(
+                    combatEvent.Target,
+                    combatEvent.Amount,
+                    projectileImpactDelay);
+            }
+
             string line =
                 $"[{FormatBattleTime(combatEvent.Time)}] {combatEvent.Message}";
             _battleLogHistory.Add(line);
@@ -2377,6 +2427,358 @@ namespace Equinox.Planning
                 RefreshCombatantView(combatEvent.Actor);
             if (combatEvent.Kind == JourneyCombatEventKind.Fallen)
                 SetCombatantFallen(combatEvent.Target);
+        }
+
+        private void BuildCombatEffectsLayer()
+        {
+            if (_battleRoot == null)
+                return;
+
+            _combatEffectsLayer = CreateRect("Combat Effects", _battleRoot);
+            Stretch(_combatEffectsLayer);
+            Canvas canvas = _combatEffectsLayer.gameObject.AddComponent<Canvas>();
+            canvas.overrideSorting = true;
+            canvas.sortingOrder = CombatEffectSortingOrder;
+            CanvasGroup group =
+                _combatEffectsLayer.gameObject.AddComponent<CanvasGroup>();
+            group.ignoreParentGroups = true;
+            group.interactable = false;
+            group.blocksRaycasts = false;
+        }
+
+        private float SpawnCombatItemProjectile(
+            CombatItemRuntimeState action,
+            CombatantRuntimeState target)
+        {
+            if (_combatEffectsLayer == null ||
+                action?.Item?.Definition == null ||
+                target == null ||
+                !TryGetCombatItemCenter(action, out Vector2 start) ||
+                !TryGetCombatantPortraitCenter(target, out Vector2 end))
+            {
+                return 0f;
+            }
+
+            Sprite sprite = LoadSprite(action.Item.Definition.IconResource);
+            if (sprite == null)
+                return 0f;
+
+            Image projectile = CreateImage(
+                $"Thrown {action.Item.Definition.Name}",
+                _combatEffectsLayer,
+                sprite,
+                Color.white,
+                true);
+            projectile.raycastTarget = false;
+            RectTransform projectileRect = projectile.rectTransform;
+            projectileRect.anchorMin = new Vector2(0.5f, 0.5f);
+            projectileRect.anchorMax = new Vector2(0.5f, 0.5f);
+            projectileRect.pivot = new Vector2(0.5f, 0.5f);
+            projectileRect.anchoredPosition = start;
+            int itemWidth = Mathf.Clamp(
+                action.Item.Definition.SlotWidth,
+                1,
+                3);
+            projectileRect.sizeDelta =
+                new Vector2(52f + (itemWidth - 1) * 14f, 52f);
+            CanvasGroup group =
+                projectile.gameObject.AddComponent<CanvasGroup>();
+            group.interactable = false;
+            group.blocksRaycasts = false;
+
+            float distance = Vector2.Distance(start, end);
+            float duration = Mathf.Clamp(
+                distance / 2200f,
+                CombatProjectileMinimumDuration,
+                CombatProjectileMaximumDuration);
+            float horizontalDirection = end.x >= start.x ? 1f : -1f;
+            _combatItemProjectileAnimations.Add(
+                new CombatItemProjectileAnimation
+                {
+                    Root = projectileRect,
+                    CanvasGroup = group,
+                    StartPosition = start,
+                    EndPosition = end,
+                    ArcHeight = Mathf.Clamp(
+                        42f + distance * 0.025f,
+                        48f,
+                        76f),
+                    Duration = duration,
+                    SpinDegrees = -horizontalDirection * 105f
+                });
+            return duration * 0.82f;
+        }
+
+        private void SpawnFloatingDamageNumber(
+            CombatantRuntimeState target,
+            int amount,
+            float delay)
+        {
+            if (_combatEffectsLayer == null ||
+                amount <= 0 ||
+                !TryGetCombatantPortraitCenter(target, out Vector2 center))
+            {
+                return;
+            }
+
+            int fontSize = Mathf.Clamp(
+                22 + Mathf.RoundToInt(amount * 0.85f),
+                25,
+                50);
+            Text damage = CreateText(
+                "Normal Damage",
+                _combatEffectsLayer,
+                $"-{amount}",
+                fontSize,
+                Color.white,
+                TextAnchor.MiddleCenter,
+                FontStyle.Bold);
+            damage.horizontalOverflow = HorizontalWrapMode.Overflow;
+            damage.verticalOverflow = VerticalWrapMode.Overflow;
+            RectTransform damageRect = damage.rectTransform;
+            damageRect.anchorMin = new Vector2(0.5f, 0.5f);
+            damageRect.anchorMax = new Vector2(0.5f, 0.5f);
+            damageRect.pivot = new Vector2(0.5f, 0.5f);
+            damageRect.anchoredPosition = center;
+            damageRect.sizeDelta = new Vector2(180f, 76f);
+            damageRect.localScale = Vector3.one * 0.68f;
+
+            Outline outline = damage.gameObject.AddComponent<Outline>();
+            outline.effectColor = new Color32(0, 0, 0, 245);
+            outline.effectDistance = new Vector2(2f, -2f);
+            CanvasGroup group = damage.gameObject.AddComponent<CanvasGroup>();
+            group.alpha = delay > 0f ? 0f : 1f;
+            group.interactable = false;
+            group.blocksRaycasts = false;
+
+            _floatingDamageAnimations.Add(
+                new FloatingDamageAnimation
+                {
+                    Root = damageRect,
+                    CanvasGroup = group,
+                    StartPosition = center,
+                    Delay = Mathf.Max(0f, delay)
+                });
+        }
+
+        private bool TryGetCombatItemCenter(
+            CombatItemRuntimeState action,
+            out Vector2 center)
+        {
+            center = Vector2.zero;
+            if (action?.Item == null)
+                return false;
+
+            PlanningItemSlotView source = _battleSlotViews.Find(
+                view =>
+                    view != null &&
+                    ReferenceEquals(view.Character, action.Owner.Character) &&
+                    ReferenceEquals(view.CurrentItem, action.Item) &&
+                    IsItemAnchor(view, action.Item));
+            if (source == null)
+            {
+                source = _battleSlotViews.Find(
+                    view =>
+                        view != null &&
+                        ReferenceEquals(view.Character, action.Owner.Character) &&
+                        view.EquipmentSlot == action.OriginSlot);
+            }
+
+            RectTransform sourceRect = null;
+            if (source?.Draggable != null)
+                sourceRect = source.Draggable.GetComponent<RectTransform>();
+            if (sourceRect == null && source != null)
+                sourceRect = source.GetComponent<RectTransform>();
+
+            if (TryGetCombatEffectCenter(sourceRect, out center))
+                return true;
+            return TryGetCombatantPortraitCenter(action.Owner, out center);
+        }
+
+        private bool TryGetCombatantPortraitCenter(
+            CombatantRuntimeState combatant,
+            out Vector2 center)
+        {
+            center = Vector2.zero;
+            if (combatant == null ||
+                !_combatantObjects.TryGetValue(
+                    combatant,
+                    out GameObject characterObject) ||
+                characterObject == null)
+            {
+                return false;
+            }
+
+            Image portrait =
+                FindImage(characterObject.transform, "AvatarImage");
+            RectTransform targetRect =
+                portrait != null
+                    ? portrait.rectTransform
+                    : characterObject.GetComponent<RectTransform>();
+            return TryGetCombatEffectCenter(targetRect, out center);
+        }
+
+        private bool TryGetCombatEffectCenter(
+            RectTransform target,
+            out Vector2 center)
+        {
+            center = Vector2.zero;
+            if (_combatEffectsLayer == null ||
+                target == null ||
+                !target.gameObject.activeInHierarchy)
+            {
+                return false;
+            }
+
+            Bounds bounds =
+                RectTransformUtility.CalculateRelativeRectTransformBounds(
+                    _combatEffectsLayer,
+                    target);
+            center = new Vector2(bounds.center.x, bounds.center.y);
+            return true;
+        }
+
+        private void UpdateCombatEffects(float deltaSeconds)
+        {
+            if (deltaSeconds <= 0f)
+                return;
+
+            UpdateCombatItemProjectiles(deltaSeconds);
+            UpdateFloatingDamageNumbers(deltaSeconds);
+            TryFinishResolvedBattle();
+        }
+
+        private void UpdateCombatItemProjectiles(float deltaSeconds)
+        {
+            for (int index =
+                     _combatItemProjectileAnimations.Count - 1;
+                 index >= 0;
+                 index--)
+            {
+                CombatItemProjectileAnimation animation =
+                    _combatItemProjectileAnimations[index];
+                if (animation?.Root == null)
+                {
+                    _combatItemProjectileAnimations.RemoveAt(index);
+                    continue;
+                }
+
+                animation.Elapsed += deltaSeconds;
+                float progress = Mathf.Clamp01(
+                    animation.Elapsed /
+                    Mathf.Max(0.01f, animation.Duration));
+                float eased = Mathf.SmoothStep(0f, 1f, progress);
+                Vector2 position = Vector2.Lerp(
+                    animation.StartPosition,
+                    animation.EndPosition,
+                    eased);
+                position += Vector2.up *
+                            (Mathf.Sin(progress * Mathf.PI) *
+                             animation.ArcHeight);
+                animation.Root.anchoredPosition = position;
+                animation.Root.localRotation = Quaternion.Euler(
+                    0f,
+                    0f,
+                    animation.SpinDegrees * eased);
+
+                float scale = progress < 0.55f
+                    ? Mathf.Lerp(0.72f, 1f, progress / 0.55f)
+                    : Mathf.Lerp(1f, 0.48f, (progress - 0.55f) / 0.45f);
+                animation.Root.localScale = Vector3.one * scale;
+                if (animation.CanvasGroup != null)
+                {
+                    animation.CanvasGroup.alpha =
+                        progress < 0.78f
+                            ? 1f
+                            : 1f - Mathf.InverseLerp(
+                                0.78f,
+                                1f,
+                                progress);
+                }
+
+                if (progress < 1f)
+                    continue;
+
+                animation.Root.gameObject.SetActive(false);
+                Destroy(animation.Root.gameObject);
+                _combatItemProjectileAnimations.RemoveAt(index);
+            }
+        }
+
+        private void UpdateFloatingDamageNumbers(float deltaSeconds)
+        {
+            for (int index = _floatingDamageAnimations.Count - 1;
+                 index >= 0;
+                 index--)
+            {
+                FloatingDamageAnimation animation =
+                    _floatingDamageAnimations[index];
+                if (animation?.Root == null)
+                {
+                    _floatingDamageAnimations.RemoveAt(index);
+                    continue;
+                }
+
+                animation.Elapsed += deltaSeconds;
+                float activeTime = animation.Elapsed - animation.Delay;
+                if (activeTime < 0f)
+                {
+                    if (animation.CanvasGroup != null)
+                        animation.CanvasGroup.alpha = 0f;
+                    continue;
+                }
+
+                float progress = Mathf.Clamp01(
+                    activeTime / FloatingDamageDuration);
+                float eased = Mathf.SmoothStep(0f, 1f, progress);
+                animation.Root.anchoredPosition =
+                    animation.StartPosition +
+                    Vector2.up * (FloatingDamageRise * eased);
+
+                float scale = progress < 0.16f
+                    ? Mathf.Lerp(0.68f, 1.14f, progress / 0.16f)
+                    : Mathf.Lerp(
+                        1.14f,
+                        1f,
+                        Mathf.InverseLerp(0.16f, 1f, progress));
+                animation.Root.localScale = Vector3.one * scale;
+                if (animation.CanvasGroup != null)
+                {
+                    animation.CanvasGroup.alpha =
+                        progress < 0.48f
+                            ? 1f
+                            : 1f - Mathf.InverseLerp(
+                                0.48f,
+                                1f,
+                                progress);
+                }
+
+                if (progress < 1f)
+                    continue;
+
+                animation.Root.gameObject.SetActive(false);
+                Destroy(animation.Root.gameObject);
+                _floatingDamageAnimations.RemoveAt(index);
+            }
+        }
+
+        private void ClearCombatEffects()
+        {
+            foreach (FloatingDamageAnimation animation
+                     in _floatingDamageAnimations)
+            {
+                if (animation?.Root != null)
+                    Destroy(animation.Root.gameObject);
+            }
+            _floatingDamageAnimations.Clear();
+
+            foreach (CombatItemProjectileAnimation animation
+                     in _combatItemProjectileAnimations)
+            {
+                if (animation?.Root != null)
+                    Destroy(animation.Root.gameObject);
+            }
+            _combatItemProjectileAnimations.Clear();
         }
 
         private void RefreshVisibleBattleLog()
@@ -2696,6 +3098,7 @@ namespace Equinox.Planning
             _battlePaused = false;
             _battleLayoutRefreshFramesRemaining = 0;
             ClearCombatItemIndicators();
+            ClearCombatEffects();
             if (_battlePauseButton != null)
                 _battlePauseButton.interactable = false;
             int completedWeek = _week;
@@ -2998,6 +3401,7 @@ namespace Equinox.Planning
             _battleSlotViews.Clear();
             _combatantObjects.Clear();
             ClearCombatItemIndicators();
+            ClearCombatEffects();
             _enemyExitAnimations.Clear();
             _enemyReflowAnimations.Clear();
             _battleLogHistory.Clear();
@@ -3019,6 +3423,7 @@ namespace Equinox.Planning
             _battleRoot = null;
             _battleEnemyRoot = null;
             _battlePlayerRoot = null;
+            _combatEffectsLayer = null;
             _battleClockText = null;
             _battleStateText = null;
             _battleLogText = null;

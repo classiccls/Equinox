@@ -140,6 +140,7 @@ namespace Equinox.Planning.Editor
             ValidateFixedCombatFormationSizing();
             ValidateBattleFeedInfrastructure();
             ValidateCharacterStatusInfrastructure();
+            ValidateCombatAnimationInfrastructure();
             ValidatePortraitAspect("Art/Portraits/Podbipieta", "Longinus Podbipieta");
             ValidatePortraitAspect("Art/Portraits/IronTuskAlpha", "Iron-Tusk Alpha");
 
@@ -1158,6 +1159,48 @@ namespace Equinox.Planning.Editor
             {
                 throw new InvalidOperationException(
                     "Character statuses must render above fallen overlays and below drag visuals.");
+            }
+        }
+
+        private static void ValidateCombatAnimationInfrastructure()
+        {
+            Type controllerType = typeof(PlanningPrototypeController);
+            FieldInfo effectsLayer = controllerType.GetField(
+                "_combatEffectsLayer",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo damageAnimations = controllerType.GetField(
+                "_floatingDamageAnimations",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo projectileAnimations = controllerType.GetField(
+                "_combatItemProjectileAnimations",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo damageMethod = controllerType.GetMethod(
+                "SpawnFloatingDamageNumber",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo projectileMethod = controllerType.GetMethod(
+                "SpawnCombatItemProjectile",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo updateMethod = controllerType.GetMethod(
+                "UpdateCombatEffects",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            if (effectsLayer == null ||
+                damageAnimations == null ||
+                projectileAnimations == null ||
+                damageMethod == null ||
+                projectileMethod == null ||
+                updateMethod == null)
+            {
+                throw new InvalidOperationException(
+                    "Combat damage-number or item-projectile animation infrastructure is missing.");
+            }
+
+            if (PlanningPrototypeController.CombatEffectSortingOrder <=
+                    PlanningPrototypeController.CharacterStatusSortingOrder ||
+                PlanningPrototypeController.CombatEffectSortingOrder >=
+                    PlanningPrototypeController.CombatBackpackSortingOrder)
+            {
+                throw new InvalidOperationException(
+                    "Combat effects must render above character statuses and below the open backpack.");
             }
         }
 
