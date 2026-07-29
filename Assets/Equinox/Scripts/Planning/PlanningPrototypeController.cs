@@ -5586,6 +5586,9 @@ namespace Equinox.Planning
             Color accent)
         {
             RectTransform badge = CreateRect($"Status {kind}", parent);
+            Image hitArea = badge.gameObject.AddComponent<Image>();
+            hitArea.color = Color.clear;
+            hitArea.raycastTarget = true;
 
             Text icon = CreateText(
                 "Icon",
