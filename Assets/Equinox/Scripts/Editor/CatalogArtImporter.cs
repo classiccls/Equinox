@@ -1,4 +1,5 @@
 #if UNITY_EDITOR
+using System;
 using UnityEditor;
 using UnityEngine;
 
@@ -23,7 +24,9 @@ namespace Equinox.Planning.Editor
             if (!IsManagedArtPath(assetPath))
                 return;
 
-            ApplySettings((TextureImporter)assetImporter);
+            ApplySettings(
+                (TextureImporter)assetImporter,
+                IsItemIconPath(assetPath));
         }
 
         private static void EnsureExistingIcons()
@@ -37,8 +40,11 @@ namespace Equinox.Planning.Editor
                 string path = AssetDatabase.GUIDToAssetPath(guid);
                 TextureImporter importer =
                     AssetImporter.GetAtPath(path) as TextureImporter;
-                if (importer != null && ApplySettings(importer))
+                if (importer != null &&
+                    ApplySettings(importer, IsItemIconPath(path)))
+                {
                     importer.SaveAndReimport();
+                }
             }
         }
 
@@ -48,7 +54,14 @@ namespace Equinox.Planning.Editor
                    path.StartsWith(SkillFolder);
         }
 
-        private static bool ApplySettings(TextureImporter importer)
+        private static bool IsItemIconPath(string path)
+        {
+            return path.StartsWith(IconFolder);
+        }
+
+        private static bool ApplySettings(
+            TextureImporter importer,
+            bool isItemIcon)
         {
             bool changed = false;
             if (importer.textureType != TextureImporterType.Sprite)
@@ -61,6 +74,15 @@ namespace Equinox.Planning.Editor
                 importer.spriteImportMode = SpriteImportMode.Single;
                 changed = true;
             }
+#pragma warning disable CS0618
+            if (isItemIcon &&
+                importer.spritesheet != null &&
+                importer.spritesheet.Length > 0)
+            {
+                importer.spritesheet = Array.Empty<SpriteMetaData>();
+                changed = true;
+            }
+#pragma warning restore CS0618
             if (importer.mipmapEnabled)
             {
                 importer.mipmapEnabled = false;
@@ -86,14 +108,19 @@ namespace Equinox.Planning.Editor
                 importer.filterMode = FilterMode.Bilinear;
                 changed = true;
             }
-            if (importer.maxTextureSize != 2048)
+            int maximumSize = isItemIcon ? 512 : 2048;
+            if (importer.maxTextureSize != maximumSize)
             {
-                importer.maxTextureSize = 2048;
+                importer.maxTextureSize = maximumSize;
                 changed = true;
             }
-            if (importer.textureCompression != TextureImporterCompression.Compressed)
+            TextureImporterCompression compression =
+                isItemIcon
+                    ? TextureImporterCompression.Uncompressed
+                    : TextureImporterCompression.Compressed;
+            if (importer.textureCompression != compression)
             {
-                importer.textureCompression = TextureImporterCompression.Compressed;
+                importer.textureCompression = compression;
                 changed = true;
             }
             if (importer.crunchedCompression)

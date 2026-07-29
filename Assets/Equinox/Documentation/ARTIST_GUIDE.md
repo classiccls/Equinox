@@ -35,14 +35,21 @@ updating and testing the font materials.
 6. Play the prototype and check the art in a one-, two-, or three-slot context,
    as appropriate.
 
-The catalog art importer applies consistent settings in those two folders:
-Sprite (Single), alpha transparency, no mipmaps, Clamp wrapping, Bilinear
-filtering, compressed texture data, and a maximum size of 2048.
+The catalog art importer applies Sprite (Single), alpha transparency, no
+mipmaps, Clamp wrapping, and Bilinear filtering in both folders. Item icons are
+kept uncompressed with a maximum size of 512 so their bold edges remain clean
+in small UI slots. Skill illustrations retain compressed texture data and a
+maximum size of 2048.
 
 For multi-slot items, compose the illustration for the entire horizontal
 footprint. Leave a modest transparent margin so the runtime border and fill
 remain legible. The same illustration is used in the backpack, equipment,
 shop, tooltip, cooldown indicator, and projectile animation.
+
+Author one-slot item icons at 256 by 256 pixels and two-slot item icons at 512
+by 256 pixels. Favor one strong silhouette, dark ink outlines, and broad
+cel-shaded value groups over micro-texture that disappears at the final
+approximately 90-pixel slot size.
 
 ## Portrait workflow
 

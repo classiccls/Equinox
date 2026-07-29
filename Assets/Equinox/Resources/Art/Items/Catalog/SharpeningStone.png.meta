@@ -1,13 +1,7 @@
 fileFormatVersion: 2
 guid: 87e63e8823bfeed4cae081cd270b873a
 TextureImporter:
-  internalIDToNameTable:
-  - first:
-      213: -6276408390063833456
-    second: SharpeningStone_0
-  - first:
-      213: 8427547821286114996
-    second: SharpeningStone_1
+  internalIDToNameTable: []
   externalObjects: {}
   serializedVersion: 13
   mipmaps:
@@ -75,10 +69,10 @@ TextureImporter:
   platformSettings:
   - serializedVersion: 4
     buildTarget: DefaultTexturePlatform
-    maxTextureSize: 2048
+    maxTextureSize: 512
     resizeAlgorithm: 0
     textureFormat: -1
-    textureCompression: 1
+    textureCompression: 0
     compressionQuality: 50
     crunchedCompression: 0
     allowsAlphaSplitting: 0
@@ -101,51 +95,7 @@ TextureImporter:
     forceMaximumCompressionQuality_BC6H_BC7: 0
   spriteSheet:
     serializedVersion: 2
-    sprites:
-    - serializedVersion: 2
-      name: SharpeningStone_0
-      rect:
-        serializedVersion: 2
-        x: 89
-        y: 207
-        width: 1505
-        height: 526
-      alignment: 0
-      pivot: {x: 0, y: 0}
-      border: {x: 0, y: 0, z: 0, w: 0}
-      customData: 
-      outline: []
-      physicsShape: []
-      tessellationDetail: -1
-      bones: []
-      spriteID: 09eb6f4b2d7b5e8a0800000000000000
-      internalID: -6276408390063833456
-      vertices: []
-      indices: 
-      edges: []
-      weights: []
-    - serializedVersion: 2
-      name: SharpeningStone_1
-      rect:
-        serializedVersion: 2
-        x: 393
-        y: 161
-        width: 1303
-        height: 278
-      alignment: 0
-      pivot: {x: 0, y: 0}
-      border: {x: 0, y: 0, z: 0, w: 0}
-      customData: 
-      outline: []
-      physicsShape: []
-      tessellationDetail: -1
-      bones: []
-      spriteID: 4b64067a71aa4f470800000000000000
-      internalID: 8427547821286114996
-      vertices: []
-      indices: 
-      edges: []
-      weights: []
+    sprites: []
     outline: []
     customData: 
     physicsShape: []
