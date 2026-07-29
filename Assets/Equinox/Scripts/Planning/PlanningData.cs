@@ -1055,7 +1055,7 @@ namespace Equinox.Planning
                     new[] { ItemTagId.Trinket, ItemTagId.Leather },
                     passive: new ItemPassiveComponent(
                         new ItemModifiers(damageReduction: 1),
-                        "Reduce every damage instance taken by 1, to a minimum of 1.")),
+                        "Reduce every incoming damage instance by 1. Damage can be reduced to 0.")),
                 DefineItem(
                     "light_armor",
                     "Light Armor",
@@ -1066,7 +1066,7 @@ namespace Equinox.Planning
                     new[] { ItemTagId.Armor, ItemTagId.Leather },
                     passive: new ItemPassiveComponent(
                         new ItemModifiers(damageReduction: 3),
-                        "Reduce every damage instance taken by 3, to a minimum of 1.")),
+                        "Reduce every incoming damage instance by 3. Damage can be reduced to 0.")),
                 DefineItem(
                     "light_helmet",
                     "Light Helmet",

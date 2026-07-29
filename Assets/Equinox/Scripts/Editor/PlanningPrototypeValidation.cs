@@ -144,6 +144,7 @@ namespace Equinox.Planning.Editor
             ValidateCombatAnimationInfrastructure();
             ValidateSpellbookCatalogAndRuntime();
             ValidateGuardStaminaBlocking();
+            ValidateDamageReductionCanFullyBlock();
             ValidatePortraitAspect("Art/Portraits/Podbipieta", "Longinus Podbipieta");
             ValidatePortraitAspect("Art/Portraits/IronTuskAlpha", "Iron-Tusk Alpha");
 
@@ -1167,10 +1168,16 @@ namespace Equinox.Planning.Editor
             if (conditions == null ||
                 conditions.GetComponent<GridLayoutGroup>() == null ||
                 refreshMethod == null ||
-                overlayField == null)
+                overlayField == null ||
+                !typeof(IPointerEnterHandler).IsAssignableFrom(
+                    typeof(PlanningStatusView)) ||
+                !typeof(IPointerMoveHandler).IsAssignableFrom(
+                    typeof(PlanningStatusView)) ||
+                !typeof(IPointerExitHandler).IsAssignableFrom(
+                    typeof(PlanningStatusView)))
             {
                 throw new InvalidOperationException(
-                    "The portrait conditions layer or character status-bar binding is missing.");
+                    "The portrait conditions layer, status binding, or hover inspection is missing.");
             }
 
             if (PlanningPrototypeController.CharacterStatusSortingOrder <=
@@ -1397,6 +1404,9 @@ namespace Equinox.Planning.Editor
             if (cardCasts != 12 ||
                 runtimeBook.ShuffleCount < 1 ||
                 runtimeBook.ActiveSlots.Count != 1 ||
+                runtimeBook.DrawPile.Count != runtimeBook.DrawPileCount ||
+                runtimeBook.DiscardPile.Count !=
+                    runtimeBook.DiscardPileCount ||
                 runtimeBook.DrawPileCount +
                     runtimeBook.DiscardPileCount +
                     runtimeBook.ActiveSlots.FindAll(
@@ -1591,6 +1601,95 @@ namespace Equinox.Planning.Editor
             {
                 throw new InvalidOperationException(
                     "Eight guard must spend eight stamina and reduce a ten-damage hit to two HP.");
+            }
+        }
+
+        private static void ValidateDamageReductionCanFullyBlock()
+        {
+            CharacterState defender = new CharacterState(
+                new CharacterDefinition(
+                    "armor_validation_defender",
+                    "Armor Validation Defender",
+                    "Defender",
+                    string.Empty,
+                    1,
+                    50,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0f,
+                    2,
+                    2,
+                    Array.Empty<PassiveDefinition>(),
+                    Array.Empty<SkillDefinition>(),
+                    Array.Empty<SkillDefinition>()));
+            defender.Equipment[EquipmentSlotId.Armor] =
+                new ItemInstance(
+                    new ItemDefinition(
+                        "armor_validation_plate",
+                        "Armor Validation Plate",
+                        string.Empty,
+                        Color.white,
+                        1,
+                        1,
+                        new[] { ItemTagId.Armor },
+                        passive: new ItemPassiveComponent(
+                            new ItemModifiers(damageReduction: 5),
+                            "Validation-only damage reduction.")));
+
+            CharacterState attacker = new CharacterState(
+                new CharacterDefinition(
+                    "armor_validation_attacker",
+                    "Armor Validation Attacker",
+                    "Attacker",
+                    string.Empty,
+                    1,
+                    50,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0f,
+                    2,
+                    2,
+                    Array.Empty<PassiveDefinition>(),
+                    Array.Empty<SkillDefinition>(),
+                    Array.Empty<SkillDefinition>()));
+            attacker.Equipment[EquipmentSlotId.Hand1] =
+                new ItemInstance(
+                    new ItemDefinition(
+                        "armor_validation_hit",
+                        "Armor Validation Hit",
+                        string.Empty,
+                        Color.white,
+                        1,
+                        1,
+                        new[] { ItemTagId.Weapon },
+                        usable: new ItemUsableComponent(
+                            5,
+                            0.25f,
+                            "Deal 5 damage.")));
+
+            JourneyBattleState battle = new JourneyBattleState(
+                new List<CharacterState> { defender },
+                new List<CharacterState> { attacker });
+            int reportedDamage = -1;
+            battle.EventRaised += combatEvent =>
+            {
+                if (combatEvent.Kind == JourneyCombatEventKind.Attack &&
+                    ReferenceEquals(combatEvent.Target?.Character, defender))
+                {
+                    reportedDamage = combatEvent.Amount;
+                }
+            };
+            battle.Step(0.25f);
+            if (defender.CurrentHealth != 50 || reportedDamage != 0)
+            {
+                throw new InvalidOperationException(
+                    "Damage reduction equal to a hit must prevent all HP damage.");
             }
         }
 

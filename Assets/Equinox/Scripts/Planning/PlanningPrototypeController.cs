@@ -102,6 +102,7 @@ namespace Equinox.Planning
             public RectTransform Root;
             public Text Icon;
             public Text Value;
+            public PlanningStatusView Inspection;
         }
 
         private sealed class CharacterStatusOverlay
@@ -237,6 +238,9 @@ namespace Equinox.Planning
         private Text _combatSpellbookTitle;
         private Text _combatSpellbookSubtitle;
         private CharacterState _combatSpellbookCharacter;
+        private int _combatSpellbookRenderedDrawCount = -1;
+        private int _combatSpellbookRenderedDiscardCount = -1;
+        private int _combatSpellbookRenderedActiveCount = -1;
         private RectTransform _resourceRoot;
         private Text _managementTitle;
         private Text _partyCountText;
@@ -1036,6 +1040,21 @@ namespace Equinox.Planning
                 screenPosition);
         }
 
+        public void ShowStatusInfo(
+            string title,
+            string body,
+            Color accent,
+            Vector2 screenPosition)
+        {
+            if (string.IsNullOrEmpty(title))
+            {
+                HideTooltip();
+                return;
+            }
+
+            ShowTooltip(title, body ?? string.Empty, accent, screenPosition);
+        }
+
         public void RestoreDefaultInfo()
         {
             HideTooltip();
@@ -1467,33 +1486,19 @@ namespace Equinox.Planning
             _combatSpellbookCharacter = character;
             _combatSpellbookTitle.text =
                 $"{character.Definition.Name.ToUpperInvariant()}  //  SPELLBOOK";
-            RefreshCombatSpellbookHeader();
-
-            ClearChildren(_combatSpellbookContent);
-            Dictionary<SkillDefinition, int> copyNumbers =
-                new Dictionary<SkillDefinition, int>();
-            foreach (SkillDefinition skill in character.Spellbook)
-            {
-                if (skill == null)
-                    continue;
-
-                copyNumbers.TryGetValue(skill, out int copyNumber);
-                copyNumber++;
-                copyNumbers[skill] = copyNumber;
-                CreateSpellbookSkill(
-                    _combatSpellbookContent,
-                    skill,
-                    copyNumber);
-            }
-
             _combatSpellbookPanel.gameObject.SetActive(true);
             _combatSpellbookPanel.SetAsLastSibling();
+            _combatSpellbookRenderedDrawCount = -1;
+            _combatSpellbookRenderedDiscardCount = -1;
+            _combatSpellbookRenderedActiveCount = -1;
+            RefreshCombatSpellbookView(true);
             HideTooltip();
         }
 
-        private void RefreshCombatSpellbookHeader()
+        private void RefreshCombatSpellbookView(bool force = false)
         {
             if (_combatSpellbookSubtitle == null ||
+                _combatSpellbookContent == null ||
                 _combatSpellbookCharacter == null)
             {
                 return;
@@ -1501,15 +1506,98 @@ namespace Equinox.Planning
 
             CharacterState character = _combatSpellbookCharacter;
             CombatantRuntimeState runtime = FindCombatant(character);
-            int activeSlots = runtime?.Spellbook?.ActiveSlots.Count ??
-                Mathf.Clamp(character.Definition.FormationSize - 1, 1, 3);
-            int drawCount = runtime?.Spellbook?.DrawPileCount ?? 0;
-            int discardCount = runtime?.Spellbook?.DiscardPileCount ?? 0;
+            CombatSpellbookRuntimeState spellbook = runtime?.Spellbook;
+            int activeCount = 0;
+            if (spellbook != null)
+            {
+                foreach (CombatSkillSlotRuntimeState active
+                         in spellbook.ActiveSlots)
+                {
+                    if (active?.Skill != null)
+                        activeCount++;
+                }
+            }
+
+            int drawCount = spellbook?.DrawPileCount ?? 0;
+            int discardCount = spellbook?.DiscardPileCount ?? 0;
             _combatSpellbookSubtitle.text =
-                $"{character.Spellbook.Count} SKILLS  //  " +
-                $"{activeSlots} ACTIVE  //  " +
-                $"DRAW {drawCount}  //  DISCARD {discardCount}  //  " +
+                $"IN SPELLBOOK {drawCount}  //  " +
+                $"CASTING {activeCount}  //  " +
+                $"PLAYED {discardCount}  //  " +
                 "READ-ONLY DURING COMBAT";
+
+            if (!force &&
+                drawCount == _combatSpellbookRenderedDrawCount &&
+                discardCount == _combatSpellbookRenderedDiscardCount &&
+                activeCount == _combatSpellbookRenderedActiveCount)
+            {
+                return;
+            }
+
+            _combatSpellbookRenderedDrawCount = drawCount;
+            _combatSpellbookRenderedDiscardCount = discardCount;
+            _combatSpellbookRenderedActiveCount = activeCount;
+            ClearChildren(_combatSpellbookContent);
+
+            Dictionary<SkillDefinition, int> copyNumbers =
+                new Dictionary<SkillDefinition, int>();
+            if (spellbook == null)
+            {
+                foreach (SkillDefinition skill in character.Spellbook)
+                {
+                    AddCombatSpellbookCard(
+                        skill,
+                        copyNumbers,
+                        "IN SPELLBOOK",
+                        new Color32(88, 201, 178, 255));
+                }
+                return;
+            }
+
+            foreach (SkillDefinition skill in spellbook.DrawPile)
+            {
+                AddCombatSpellbookCard(
+                    skill,
+                    copyNumbers,
+                    "IN SPELLBOOK",
+                    new Color32(88, 201, 178, 255));
+            }
+            foreach (CombatSkillSlotRuntimeState active in spellbook.ActiveSlots)
+            {
+                AddCombatSpellbookCard(
+                    active?.Skill,
+                    copyNumbers,
+                    "CASTING",
+                    new Color32(229, 181, 79, 255));
+            }
+            foreach (SkillDefinition skill in spellbook.DiscardPile)
+            {
+                AddCombatSpellbookCard(
+                    skill,
+                    copyNumbers,
+                    "PLAYED",
+                    new Color32(139, 151, 173, 255));
+            }
+        }
+
+        private void AddCombatSpellbookCard(
+            SkillDefinition skill,
+            Dictionary<SkillDefinition, int> copyNumbers,
+            string state,
+            Color stateColor)
+        {
+            if (skill == null)
+                return;
+
+            copyNumbers.TryGetValue(skill, out int copyNumber);
+            copyNumber++;
+            copyNumbers[skill] = copyNumber;
+            CreateSpellbookSkill(
+                _combatSpellbookContent,
+                skill,
+                copyNumber,
+                state,
+                stateColor);
         }
 
         private void BuildCombatSpellbookOverlay()
@@ -1613,6 +1701,9 @@ namespace Equinox.Planning
             if (_combatSpellbookPanel != null)
                 _combatSpellbookPanel.gameObject.SetActive(false);
             _combatSpellbookCharacter = null;
+            _combatSpellbookRenderedDrawCount = -1;
+            _combatSpellbookRenderedDiscardCount = -1;
+            _combatSpellbookRenderedActiveCount = -1;
             HideTooltip();
         }
 
@@ -1639,7 +1730,9 @@ namespace Equinox.Planning
         private void CreateSpellbookSkill(
             RectTransform parent,
             SkillDefinition skill,
-            int copyNumber)
+            int copyNumber,
+            string combatState = null,
+            Color? combatStateColor = null)
         {
             bool uncommon = skill.Rarity == SkillRarity.Uncommon;
             Color outer = uncommon
@@ -1649,9 +1742,13 @@ namespace Equinox.Planning
                 ? (Color)new Color32(184, 211, 163, 255)
                 : (Color)new Color32(215, 204, 174, 255);
             Color ink = new Color32(46, 38, 29, 255);
+            if (combatStateColor.HasValue)
+                outer = Color.Lerp(outer, combatStateColor.Value, 0.22f);
 
             RectTransform cardRoot = CreatePanel(
-                $"{skill.Name} {copyNumber}",
+                string.IsNullOrEmpty(combatState)
+                    ? $"{skill.Name} {copyNumber}"
+                    : $"{combatState} // {skill.Name} {copyNumber}",
                 parent,
                 outer);
             Outline border = cardRoot.gameObject.AddComponent<Outline>();
@@ -1689,13 +1786,19 @@ namespace Equinox.Planning
             Text rarity = CreateText(
                 "Rarity",
                 page,
-                uncommon
-                    ? "UNCOMMON SKILL"
-                    : $"COMMON SKILL  //  COPY {copyNumber}",
+                string.IsNullOrEmpty(combatState)
+                    ? (uncommon
+                        ? "UNCOMMON SKILL"
+                        : $"COMMON SKILL  //  COPY {copyNumber}")
+                    : $"{combatState}  //  " +
+                      (uncommon
+                          ? "UNCOMMON"
+                          : $"COMMON #{copyNumber}"),
                 9,
-                uncommon
-                    ? (Color)new Color32(31, 103, 45, 255)
-                    : (Color)new Color32(87, 79, 67, 255),
+                combatStateColor ??
+                    (uncommon
+                        ? (Color)new Color32(31, 103, 45, 255)
+                        : (Color)new Color32(87, 79, 67, 255)),
                 TextAnchor.MiddleCenter,
                 FontStyle.Bold);
             PlaceTopLeft(rarity.rectTransform, 10f, 102f, 198f, 20f);
@@ -3083,10 +3186,11 @@ namespace Equinox.Planning
             {
                 UpdateCombatSkillIndicator(indicator);
             }
+            RefreshCombatSpellbookBadges();
             if (_combatSpellbookPanel != null &&
                 _combatSpellbookPanel.gameObject.activeSelf)
             {
-                RefreshCombatSpellbookHeader();
+                RefreshCombatSpellbookView();
             }
         }
 
@@ -4199,6 +4303,9 @@ namespace Equinox.Planning
             _combatSpellbookTitle = null;
             _combatSpellbookSubtitle = null;
             _combatSpellbookCharacter = null;
+            _combatSpellbookRenderedDrawCount = -1;
+            _combatSpellbookRenderedDiscardCount = -1;
+            _combatSpellbookRenderedActiveCount = -1;
             _battleClockText = null;
             _battleStateText = null;
             _battleLogText = null;
@@ -5207,8 +5314,51 @@ namespace Equinox.Planning
                 Stretch(count.rectTransform, 1f);
             }
 
-            count.text = character.Spellbook.Count.ToString();
+            count.text = DisplayedSpellbookCount(character).ToString();
             count.raycastTarget = false;
+        }
+
+        private int DisplayedSpellbookCount(CharacterState character)
+        {
+            if (character == null)
+                return 0;
+
+            bool inCombat =
+                _inventoryLocked &&
+                _battleRoot != null &&
+                _battleRoot.gameObject.activeInHierarchy;
+            CombatantRuntimeState runtime =
+                inCombat ? FindRuntimeCombatant(character) : null;
+            return runtime?.Spellbook?.DrawPileCount ??
+                character.Spellbook.Count;
+        }
+
+        private void RefreshCombatSpellbookBadges()
+        {
+            foreach (KeyValuePair<CombatantRuntimeState, GameObject> pair
+                     in _combatantObjects)
+            {
+                CharacterState character = pair.Key?.Character;
+                GameObject characterObject = pair.Value;
+                if (character == null || characterObject == null)
+                    continue;
+
+                Image book =
+                    FindImage(characterObject.transform, "CardsDeckImage");
+                Transform badge =
+                    book != null
+                        ? book.transform.Find("Equinox Spellbook Count")
+                        : null;
+                Text count =
+                    badge != null
+                        ? badge.GetComponentInChildren<Text>(true)
+                        : null;
+                if (count != null)
+                {
+                    count.text =
+                        DisplayedSpellbookCount(character).ToString();
+                }
+            }
         }
 
         private void RefreshCharacterStatuses(
@@ -5239,7 +5389,10 @@ namespace Equinox.Planning
                 stats.DamageReduction,
                 "\u26E8",
                 new Color32(121, 184, 218, 255),
-                true);
+                true,
+                "DAMAGE REDUCTION",
+                $"Reduces every incoming damage instance by " +
+                $"{stats.DamageReduction}. Damage can be reduced to 0.");
             SetCharacterStatus(
                 overlay,
                 CharacterStatusKind.DamageBonus,
@@ -5247,7 +5400,10 @@ namespace Equinox.Planning
                 stats.FlatDamageBonus,
                 "\u2694",
                 new Color32(225, 133, 78, 255),
-                true);
+                true,
+                "DAMAGE BONUS",
+                $"Adds {stats.FlatDamageBonus} damage to every damaging hit " +
+                "dealt by this character.");
             SetCharacterStatus(
                 overlay,
                 CharacterStatusKind.Guard,
@@ -5255,7 +5411,10 @@ namespace Equinox.Planning
                 guard,
                 "\u25C8",
                 new Color32(92, 202, 232, 255),
-                true);
+                true,
+                "GUARD",
+                $"Blocks up to {guard} incoming damage while spending the " +
+                "same amount of stamina.");
             SetCharacterStatus(
                 overlay,
                 CharacterStatusKind.Fatigue,
@@ -5263,7 +5422,10 @@ namespace Equinox.Planning
                 1,
                 "\u2620",
                 new Color32(222, 214, 187, 255),
-                false);
+                false,
+                "FATIGUED",
+                "This character has fallen. Normal items, skills, and " +
+                "passives are inactive until the fight is resolved.");
 
             bool hasAnyStatus =
                 hasDamageReduction || hasDamageBonus || hasGuard || hasFatigue;
@@ -5352,13 +5514,15 @@ namespace Equinox.Planning
                 canvas = conditions.gameObject.AddComponent<Canvas>();
             canvas.overrideSorting = true;
             canvas.sortingOrder = CharacterStatusSortingOrder;
+            if (conditions.GetComponent<GraphicRaycaster>() == null)
+                conditions.gameObject.AddComponent<GraphicRaycaster>();
 
             CanvasGroup group = conditions.GetComponent<CanvasGroup>();
             if (group == null)
                 group = conditions.gameObject.AddComponent<CanvasGroup>();
             group.ignoreParentGroups = true;
-            group.blocksRaycasts = false;
-            group.interactable = false;
+            group.blocksRaycasts = true;
+            group.interactable = true;
 
             CharacterStatusOverlay overlay = new CharacterStatusOverlay
             {
@@ -5376,7 +5540,9 @@ namespace Equinox.Planning
             int value,
             string glyph,
             Color accent,
-            bool showValue)
+            bool showValue,
+            string title,
+            string description)
         {
             if (overlay == null || overlay.Root == null)
                 return;
@@ -5406,6 +5572,11 @@ namespace Equinox.Planning
             badge.Value.text = Mathf.Max(0, value).ToString();
             badge.Value.color = accent;
             badge.Value.gameObject.SetActive(showValue);
+            badge.Inspection?.Configure(
+                this,
+                title,
+                description,
+                accent);
         }
 
         private CharacterStatusBadge CreateCharacterStatusBadge(
@@ -5442,11 +5613,16 @@ namespace Equinox.Planning
             PlaceTopLeft(amount.rectTransform, 25f, 25f, 18f, 18f);
             AddStatusTextOutline(amount);
 
+            PlanningStatusView inspection =
+                badge.gameObject.AddComponent<PlanningStatusView>();
+            inspection.Configure(this, kind.ToString(), string.Empty, accent);
+
             return new CharacterStatusBadge
             {
                 Root = badge,
                 Icon = icon,
-                Value = amount
+                Value = amount,
+                Inspection = inspection
             };
         }
 

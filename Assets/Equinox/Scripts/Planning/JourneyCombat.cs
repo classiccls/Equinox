@@ -171,6 +171,8 @@ namespace Equinox.Planning
         public CombatantRuntimeState Owner { get; }
         public List<CombatSkillSlotRuntimeState> ActiveSlots { get; } =
             new List<CombatSkillSlotRuntimeState>();
+        public IReadOnlyList<SkillDefinition> DrawPile => _drawPile;
+        public IReadOnlyList<SkillDefinition> DiscardPile => _discardPile;
         public int DrawPileCount => _drawPile.Count;
         public int DiscardPileCount => _discardPile.Count;
         public int ShuffleCount { get; private set; }
@@ -697,7 +699,9 @@ namespace Equinox.Planning
             }
 
             CharacterDerivedStats targetStats = target.Character.GetDerivedStats();
-            int damage = Mathf.Max(1, outgoingDamage - targetStats.DamageReduction);
+            int damage = Mathf.Max(
+                0,
+                outgoingDamage - targetStats.DamageReduction);
 
             int absorbed = AbsorbWithGuard(target, damage);
             int healthDamage = damage - absorbed;
@@ -753,7 +757,7 @@ namespace Equinox.Planning
             CharacterDerivedStats targetStats =
                 target.Character.GetDerivedStats();
             int damage = Mathf.Max(
-                1,
+                0,
                 outgoingDamage - targetStats.DamageReduction);
             int absorbed = AbsorbWithGuard(target, damage);
             int dealt = target.Character.TakeDamage(damage - absorbed);

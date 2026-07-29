@@ -76,11 +76,14 @@ target-count rules for future ranged and area actions.
 Spellbooks maintain active slots, a draw pile, and a discard pile. Active slot
 count is `formation size - 1`, clamped to one through three. Once a skill
 resolves it is discarded and immediately replaced; an empty draw pile is
-refilled from a shuffled discard pile.
+refilled from a shuffled discard pile. During combat, the book badge reports
+the current draw-pile count. The inspection overlay labels draw-pile skills as
+`IN SPELLBOOK`, active-slot skills as `CASTING`, and discard-pile skills as
+`PLAYED`.
 
 Guard absorbs incoming damage up to its value while spending the same amount of
-stamina. Remaining damage reaches HP. Damage reduction applies with a minimum
-of one damage per damaging hit.
+stamina. Remaining damage reaches HP. Damage reduction is a separate flat
+modifier and may reduce a damaging hit all the way to zero.
 
 Battles have no hard time cap. Outcome changes only when a side has no living
 combatants.
