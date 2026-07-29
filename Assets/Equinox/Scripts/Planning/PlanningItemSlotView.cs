@@ -30,7 +30,7 @@ namespace Equinox.Planning
         private PlanningDraggableItemView _draggable;
         private Color _baseColor;
         private string _label;
-        private bool _usesNarviaPrefab;
+        private bool _usesPrefabLayout;
         private float _visualInset;
         private Transform _equipmentViewRoot;
 
@@ -80,7 +80,7 @@ namespace Equinox.Planning
             Refresh();
         }
 
-        public void ConfigureNarviaEquipment(
+        public void ConfigurePrefabEquipment(
             PlanningPrototypeController controller,
             CharacterState character,
             EquipmentSlotId equipmentSlot,
@@ -99,7 +99,7 @@ namespace Equinox.Planning
             Refresh();
         }
 
-        public void ConfigureNarviaBackpack(
+        public void ConfigurePrefabBackpack(
             PlanningPrototypeController controller,
             int backpackIndex,
             string label)
@@ -207,14 +207,14 @@ namespace Equinox.Planning
             _controller?.UpdateTooltipPosition(eventData.position);
         }
 
-        private void BuildVisual(Sprite placeholder, bool useNarviaPrefab)
+        private void BuildVisual(Sprite placeholder, bool usePrefabLayout)
         {
             if (_itemVisual != null)
                 return;
 
-            _usesNarviaPrefab = useNarviaPrefab;
+            _usesPrefabLayout = usePrefabLayout;
 
-            if (_usesNarviaPrefab)
+            if (_usesPrefabLayout)
             {
                 _background = GetComponentInChildren<Image>();
                 if (_background == null)

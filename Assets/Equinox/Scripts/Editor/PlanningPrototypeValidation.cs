@@ -15,7 +15,6 @@ namespace Equinox.Planning.Editor
     [InitializeOnLoad]
     public static class PlanningPrototypeValidation
     {
-        private const string ScenePath = "Assets/Equinox/Scenes/PlanningPrototype.unity";
         private const string RunningKey = "Equinox.Planning.Validation.Running";
         private const string StageKey = "Equinox.Planning.Validation.Stage";
         private const string OutputKey = "Equinox.Planning.Validation.Output";
@@ -59,7 +58,8 @@ namespace Equinox.Planning.Editor
             s_playFrames = 0;
             s_inventoryValidated = false;
 
-            EditorSceneManager.OpenScene(ScenePath);
+            EditorSceneManager.OpenScene(
+                PlanningPrototypeEditorMenu.PlanningScenePath);
             EditorApplication.isPlaying = true;
         }
 
@@ -121,7 +121,8 @@ namespace Equinox.Planning.Editor
             CharacterState hero = PlanningCatalog.CreateCharacters()[0];
             List<ItemInstance> items = PlanningCatalog.CreateItems();
             if (items.Count != 9)
-                throw new InvalidOperationException("The reworked catalog must contain exactly nine items.");
+                throw new InvalidOperationException(
+                    "The current catalog must contain exactly nine items.");
 
             foreach (ItemInstance item in items)
             {
@@ -270,12 +271,11 @@ namespace Equinox.Planning.Editor
             for (int size = 2; size <= 4; size++)
             {
                 string resourcePath =
-                    $"Narvia/Prefabs/CharacterVariants/CharactersEnemy/" +
-                    $"CharacterEnemy{size} Variant";
+                    PlanningResourcePaths.CharacterPrefab(true, size);
                 if (Resources.Load<GameObject>(resourcePath) == null)
                 {
                     throw new InvalidOperationException(
-                        $"Missing mirrored Narvia enemy prefab: {resourcePath}");
+                        $"Missing enemy character prefab: {resourcePath}");
                 }
             }
 
@@ -1141,7 +1141,8 @@ namespace Equinox.Planning.Editor
         private static void ValidateCharacterStatusInfrastructure()
         {
             GameObject avatar =
-                Resources.Load<GameObject>("Narvia/Prefabs/UI/Avatar");
+                Resources.Load<GameObject>(
+                    PlanningResourcePaths.AvatarPrefab);
             RectTransform conditions = null;
             if (avatar != null)
             {
@@ -1169,7 +1170,7 @@ namespace Equinox.Planning.Editor
                 overlayField == null)
             {
                 throw new InvalidOperationException(
-                    "The Narvia portrait conditions layer or Equinox status-bar binding is missing.");
+                    "The portrait conditions layer or character status-bar binding is missing.");
             }
 
             if (PlanningPrototypeController.CharacterStatusSortingOrder <=
@@ -1226,16 +1227,16 @@ namespace Equinox.Planning.Editor
 
         private static void ValidateSpellbookCatalogAndRuntime()
         {
-            ValidateNarviaSkillSlotPrefabs();
+            ValidateCharacterSkillSlotPrefabs();
 
             string[] artResources =
             {
-                "Art/Spellcards/Strike",
-                "Art/Spellcards/Guard",
-                "Art/Spellcards/Heal",
-                "Art/Spellcards/RestoreStamina",
-                "Art/Spellcards/RestoreMana",
-                "Art/Spellcards/Fireball"
+                "Art/Skills/Strike",
+                "Art/Skills/Guard",
+                "Art/Skills/Heal",
+                "Art/Skills/RestoreStamina",
+                "Art/Skills/RestoreMana",
+                "Art/Skills/Fireball"
             };
             foreach (string artResource in artResources)
             {
@@ -1269,36 +1270,37 @@ namespace Equinox.Planning.Editor
                 int uncommon = 0;
                 Dictionary<string, int> copies =
                     new Dictionary<string, int>();
-                foreach (SpellCardDefinition card in character.Spellbook)
+                foreach (SkillDefinition skill in character.Spellbook)
                 {
-                    if (card == null ||
-                        card.Seconds <= 0f ||
-                        string.IsNullOrWhiteSpace(card.IconResource))
+                    if (skill == null ||
+                        skill.Seconds <= 0f ||
+                        string.IsNullOrWhiteSpace(skill.IconResource))
                     {
                         throw new InvalidOperationException(
                             $"{character.Definition.Name} has an incomplete skill.");
                     }
 
-                    if (card.Rarity == SpellCardRarity.Uncommon)
+                    if (skill.Rarity == SkillRarity.Uncommon)
                         uncommon++;
                     else
                         common++;
-                    copies.TryGetValue(card.Id, out int count);
-                    copies[card.Id] = count + 1;
+                    copies.TryGetValue(skill.Id, out int count);
+                    copies[skill.Id] = count + 1;
                 }
 
                 int commonGroupsWithFive = 0;
                 int uncommonGroupsWithOne = 0;
                 foreach (KeyValuePair<string, int> entry in copies)
                 {
-                    SpellCardDefinition representative =
-                        character.Spellbook.Find(card => card.Id == entry.Key);
-                    if (representative.Rarity == SpellCardRarity.Uncommon &&
+                    SkillDefinition representative =
+                        character.Spellbook.Find(
+                            skill => skill.Id == entry.Key);
+                    if (representative.Rarity == SkillRarity.Uncommon &&
                         entry.Value == 1)
                     {
                         uncommonGroupsWithOne++;
                     }
-                    else if (representative.Rarity == SpellCardRarity.Common &&
+                    else if (representative.Rarity == SkillRarity.Common &&
                              entry.Value == 5)
                     {
                         commonGroupsWithFive++;
@@ -1330,27 +1332,27 @@ namespace Equinox.Planning.Editor
             CharacterState cycleCaster =
                 PlanningCatalog.CreateCharacters()[1];
             cycleCaster.Spellbook.Clear();
-            SpellCardDefinition commonGuard = new SpellCardDefinition(
+            SkillDefinition commonGuard = new SkillDefinition(
                 "validation_guard",
                 "Validation Guard",
                 "Gain 1 guard.",
                 0.25f,
                 Color.cyan,
-                SpellCardRarity.Common,
-                "Art/Spellcards/Guard",
-                SpellCardEffectKind.Guard,
-                SpellCardTargetMode.Self,
+                SkillRarity.Common,
+                "Art/Skills/Guard",
+                SkillEffectKind.Guard,
+                SkillTargetMode.Self,
                 1);
-            SpellCardDefinition uncommonGuard = new SpellCardDefinition(
+            SkillDefinition uncommonGuard = new SkillDefinition(
                 "validation_green_guard",
                 "Validation Green Guard",
                 "Gain 2 guard.",
                 0.25f,
                 Color.green,
-                SpellCardRarity.Uncommon,
-                "Art/Spellcards/Guard",
-                SpellCardEffectKind.Guard,
-                SpellCardTargetMode.Self,
+                SkillRarity.Uncommon,
+                "Art/Skills/Guard",
+                SkillEffectKind.Guard,
+                SkillTargetMode.Self,
                 2);
             for (int index = 0; index < 10; index++)
                 cycleCaster.Spellbook.Add(commonGuard);
@@ -1373,15 +1375,15 @@ namespace Equinox.Planning.Editor
                     2,
                     2,
                     Array.Empty<PassiveDefinition>(),
-                    Array.Empty<SpellCardDefinition>(),
-                    Array.Empty<SpellCardDefinition>()));
+                    Array.Empty<SkillDefinition>(),
+                    Array.Empty<SkillDefinition>()));
             JourneyBattleState cycleBattle = new JourneyBattleState(
                 new List<CharacterState> { cycleCaster },
                 new List<CharacterState> { passiveTarget });
             int cardCasts = 0;
             cycleBattle.EventRaised += combatEvent =>
             {
-                if (combatEvent.SpellAction != null &&
+                if (combatEvent.SkillAction != null &&
                     combatEvent.Kind == JourneyCombatEventKind.Guard)
                 {
                     cardCasts++;
@@ -1398,7 +1400,7 @@ namespace Equinox.Planning.Editor
                 runtimeBook.DrawPileCount +
                     runtimeBook.DiscardPileCount +
                     runtimeBook.ActiveSlots.FindAll(
-                        slot => slot.Card != null).Count != 11)
+                        slot => slot.Skill != null).Count != 11)
             {
                 throw new InvalidOperationException(
                     "Skills did not activate, discard, refill, and reshuffle as a complete deck.");
@@ -1415,18 +1417,18 @@ namespace Equinox.Planning.Editor
                     "ShowSkillInfo",
                     BindingFlags.Instance | BindingFlags.Public) == null ||
                 controllerType.GetMethod(
-                    "BindCombatSpellSlots",
+                    "BindCombatSkillSlots",
                     BindingFlags.Instance | BindingFlags.NonPublic) == null ||
                 controllerType.GetField(
-                    "_combatSpellIndicators",
+                    "_combatSkillIndicators",
                     BindingFlags.Instance | BindingFlags.NonPublic) == null)
             {
                 throw new InvalidOperationException(
                     "Lodge/combat spellbook inspection or active-skill presentation is missing.");
             }
-            if (PlanningPrototypeController.CombatSpellCardSortingOrder <=
+            if (PlanningPrototypeController.CombatSkillSortingOrder <=
                     PlanningPrototypeController.ItemVisualSortingOrder ||
-                PlanningPrototypeController.CombatSpellCardSortingOrder >=
+                PlanningPrototypeController.CombatSkillSortingOrder >=
                     PlanningPrototypeController.CombatIndicatorSortingOrder)
             {
                 throw new InvalidOperationException(
@@ -1441,23 +1443,23 @@ namespace Equinox.Planning.Editor
                     "The combat spellbook must render above backpack items and below tooltips.");
             }
             if (!typeof(IPointerEnterHandler).IsAssignableFrom(
-                    typeof(PlanningSkillCardView)) ||
+                    typeof(PlanningSkillView)) ||
                 !typeof(IPointerMoveHandler).IsAssignableFrom(
-                    typeof(PlanningSkillCardView)) ||
+                    typeof(PlanningSkillView)) ||
                 !typeof(IPointerExitHandler).IsAssignableFrom(
-                    typeof(PlanningSkillCardView)))
+                    typeof(PlanningSkillView)))
             {
                 throw new InvalidOperationException(
                     "Active skills must expose read-only pointer inspection.");
             }
         }
 
-        private static void ValidateNarviaSkillSlotPrefabs()
+        private static void ValidateCharacterSkillSlotPrefabs()
         {
             string[] roots =
             {
-                "Narvia/Prefabs/CharacterVariants/CharactersHero/CharacterHero",
-                "Narvia/Prefabs/CharacterVariants/CharactersEnemy/CharacterEnemy"
+                PlanningResourcePaths.HeroPrefabRoot,
+                PlanningResourcePaths.EnemyPrefabRoot
             };
             foreach (string root in roots)
             {
@@ -1542,8 +1544,8 @@ namespace Equinox.Planning.Editor
                     2,
                     2,
                     Array.Empty<PassiveDefinition>(),
-                    Array.Empty<SpellCardDefinition>(),
-                    Array.Empty<SpellCardDefinition>()));
+                    Array.Empty<SkillDefinition>(),
+                    Array.Empty<SkillDefinition>()));
             CharacterState attacker = new CharacterState(
                 new CharacterDefinition(
                     "guard_validation_attacker",
@@ -1561,8 +1563,8 @@ namespace Equinox.Planning.Editor
                     2,
                     2,
                     Array.Empty<PassiveDefinition>(),
-                    Array.Empty<SpellCardDefinition>(),
-                    Array.Empty<SpellCardDefinition>()));
+                    Array.Empty<SkillDefinition>(),
+                    Array.Empty<SkillDefinition>()));
             attacker.Equipment[EquipmentSlotId.Hand1] =
                 new ItemInstance(
                     new ItemDefinition(
@@ -1859,7 +1861,7 @@ namespace Equinox.Planning.Editor
                 agilityText != equipped.Agility.ToString())
             {
                 throw new InvalidOperationException(
-                    "The Narvia character panel did not refresh its displayed statistics.");
+                    "The character panel did not refresh its displayed statistics.");
             }
 
             SimulateDrag(equipmentVisual, backpackGem);

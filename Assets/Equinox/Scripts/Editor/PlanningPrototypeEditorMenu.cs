@@ -9,7 +9,8 @@ namespace Equinox.Planning.Editor
     [InitializeOnLoad]
     public static class PlanningPrototypeEditorMenu
     {
-        private const string ScenePath = "Assets/Equinox/Scenes/PlanningPrototype.unity";
+        public const string PlanningScenePath =
+            "Assets/Equinox/Scenes/PlanningPrototype.unity";
 
         static PlanningPrototypeEditorMenu()
         {
@@ -22,7 +23,7 @@ namespace Equinox.Planning.Editor
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
                 return;
 
-            EditorSceneManager.OpenScene(ScenePath);
+            EditorSceneManager.OpenScene(PlanningScenePath);
         }
 
         [MenuItem("Equinox/Play Planning Prototype", priority = 11)]
@@ -44,14 +45,16 @@ namespace Equinox.Planning.Editor
 
         private static void EnsureSceneInBuildSettings()
         {
-            if (AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath) == null)
+            if (AssetDatabase.LoadAssetAtPath<SceneAsset>(PlanningScenePath) == null)
                 return;
 
             List<EditorBuildSettingsScene> scenes = new List<EditorBuildSettingsScene>(EditorBuildSettings.scenes);
-            if (scenes.Exists(scene => scene.path == ScenePath))
+            if (scenes.Exists(scene => scene.path == PlanningScenePath))
                 return;
 
-            scenes.Insert(0, new EditorBuildSettingsScene(ScenePath, true));
+            scenes.Insert(
+                0,
+                new EditorBuildSettingsScene(PlanningScenePath, true));
             EditorBuildSettings.scenes = scenes.ToArray();
             Debug.Log("[Equinox] Planning Prototype scene added to Build Settings.");
         }

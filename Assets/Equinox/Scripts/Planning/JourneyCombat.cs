@@ -27,7 +27,7 @@ namespace Equinox.Planning
         public CombatantRuntimeState Actor { get; }
         public CombatantRuntimeState Target { get; }
         public CombatItemRuntimeState ItemAction { get; }
-        public CombatSpellSlotRuntimeState SpellAction { get; }
+        public CombatSkillSlotRuntimeState SkillAction { get; }
         public int Amount { get; }
         public string Message { get; }
 
@@ -37,7 +37,7 @@ namespace Equinox.Planning
             CombatantRuntimeState actor,
             CombatantRuntimeState target,
             CombatItemRuntimeState itemAction,
-            CombatSpellSlotRuntimeState spellAction,
+            CombatSkillSlotRuntimeState skillAction,
             int amount,
             string message)
         {
@@ -46,7 +46,7 @@ namespace Equinox.Planning
             Actor = actor;
             Target = target;
             ItemAction = itemAction;
-            SpellAction = spellAction;
+            SkillAction = skillAction;
             Amount = amount;
             Message = message;
         }
@@ -133,11 +133,11 @@ namespace Equinox.Planning
         public float EffectiveCooldown => BaseCooldown;
     }
 
-    public sealed class CombatSpellSlotRuntimeState
+    public sealed class CombatSkillSlotRuntimeState
     {
         public CombatantRuntimeState Owner { get; }
         public int SlotIndex { get; }
-        public SpellCardDefinition Card { get; internal set; }
+        public SkillDefinition Skill { get; internal set; }
         public float Elapsed { get; internal set; }
         public float Charge01 { get; internal set; }
         public float LastCastTime { get; internal set; } = -100f;
@@ -149,28 +149,28 @@ namespace Equinox.Planning
                 0,
                 Mathf.Max(0, Owner.Character.Definition.FormationSize - 1));
 
-        public CombatSpellSlotRuntimeState(
+        public CombatSkillSlotRuntimeState(
             CombatantRuntimeState owner,
             int slotIndex,
-            SpellCardDefinition card)
+            SkillDefinition skill)
         {
             Owner = owner;
             SlotIndex = Mathf.Max(0, slotIndex);
-            Card = card;
+            Skill = skill;
         }
     }
 
     public sealed class CombatSpellbookRuntimeState
     {
         private readonly System.Random _random;
-        private readonly List<SpellCardDefinition> _drawPile =
-            new List<SpellCardDefinition>();
-        private readonly List<SpellCardDefinition> _discardPile =
-            new List<SpellCardDefinition>();
+        private readonly List<SkillDefinition> _drawPile =
+            new List<SkillDefinition>();
+        private readonly List<SkillDefinition> _discardPile =
+            new List<SkillDefinition>();
 
         public CombatantRuntimeState Owner { get; }
-        public List<CombatSpellSlotRuntimeState> ActiveSlots { get; } =
-            new List<CombatSpellSlotRuntimeState>();
+        public List<CombatSkillSlotRuntimeState> ActiveSlots { get; } =
+            new List<CombatSkillSlotRuntimeState>();
         public int DrawPileCount => _drawPile.Count;
         public int DiscardPileCount => _discardPile.Count;
         public int ShuffleCount { get; private set; }
@@ -181,11 +181,11 @@ namespace Equinox.Planning
             _random = new System.Random(StableSeed(owner));
             if (owner?.Character?.Spellbook != null)
             {
-                foreach (SpellCardDefinition card
+                foreach (SkillDefinition skill
                          in owner.Character.Spellbook)
                 {
-                    if (card != null)
-                        _drawPile.Add(card);
+                    if (skill != null)
+                        _drawPile.Add(skill);
                 }
             }
 
@@ -197,30 +197,30 @@ namespace Equinox.Planning
             for (int index = 0; index < castingSlots; index++)
             {
                 ActiveSlots.Add(
-                    new CombatSpellSlotRuntimeState(
+                    new CombatSkillSlotRuntimeState(
                         owner,
                         index,
-                        DrawCard()));
+                        DrawSkill()));
             }
         }
 
-        public void DiscardAndDraw(CombatSpellSlotRuntimeState slot)
+        public void DiscardAndDraw(CombatSkillSlotRuntimeState slot)
         {
             if (slot == null || !ActiveSlots.Contains(slot))
                 return;
 
-            if (slot.Card != null)
-                _discardPile.Add(slot.Card);
-            slot.Card = null;
+            if (slot.Skill != null)
+                _discardPile.Add(slot.Skill);
+            slot.Skill = null;
             if (_drawPile.Count > 0)
             {
-                slot.Card = DrawCard();
+                slot.Skill = DrawSkill();
                 return;
             }
 
-            foreach (CombatSpellSlotRuntimeState active in ActiveSlots)
+            foreach (CombatSkillSlotRuntimeState active in ActiveSlots)
             {
-                if (active.Card != null)
+                if (active.Skill != null)
                     return;
             }
 
@@ -231,29 +231,29 @@ namespace Equinox.Planning
             _discardPile.Clear();
             Shuffle(_drawPile);
             ShuffleCount++;
-            foreach (CombatSpellSlotRuntimeState active in ActiveSlots)
-                active.Card = DrawCard();
+            foreach (CombatSkillSlotRuntimeState active in ActiveSlots)
+                active.Skill = DrawSkill();
         }
 
-        private SpellCardDefinition DrawCard()
+        private SkillDefinition DrawSkill()
         {
             if (_drawPile.Count == 0)
                 return null;
 
             int last = _drawPile.Count - 1;
-            SpellCardDefinition card = _drawPile[last];
+            SkillDefinition skill = _drawPile[last];
             _drawPile.RemoveAt(last);
-            return card;
+            return skill;
         }
 
-        private void Shuffle(List<SpellCardDefinition> cards)
+        private void Shuffle(List<SkillDefinition> skills)
         {
-            for (int index = cards.Count - 1; index > 0; index--)
+            for (int index = skills.Count - 1; index > 0; index--)
             {
                 int other = _random.Next(index + 1);
-                SpellCardDefinition swap = cards[index];
-                cards[index] = cards[other];
-                cards[other] = swap;
+                SkillDefinition swap = skills[index];
+                skills[index] = skills[other];
+                skills[other] = swap;
             }
         }
 
@@ -501,7 +501,7 @@ namespace Equinox.Planning
             if (actor?.Spellbook == null)
                 return;
 
-            foreach (CombatSpellSlotRuntimeState action
+            foreach (CombatSkillSlotRuntimeState action
                      in actor.Spellbook.ActiveSlots)
             {
                 if (!actor.IsAlive ||
@@ -509,23 +509,23 @@ namespace Equinox.Planning
                 {
                     break;
                 }
-                if (action?.Card == null)
+                if (action?.Skill == null)
                     continue;
 
                 action.Elapsed += deltaSeconds;
-                while (action.Card != null &&
-                       action.Elapsed >= action.Card.Seconds &&
+                while (action.Skill != null &&
+                       action.Elapsed >= action.Skill.Seconds &&
                        actor.IsAlive &&
                        Outcome == JourneyBattleOutcome.Running)
                 {
-                    SpellCardDefinition playedCard = action.Card;
-                    if (!ExecuteSpellAction(action, opponents))
+                    SkillDefinition usedSkill = action.Skill;
+                    if (!ExecuteSkillAction(action, opponents))
                     {
-                        action.Elapsed = playedCard.Seconds;
+                        action.Elapsed = usedSkill.Seconds;
                         break;
                     }
 
-                    action.Elapsed -= playedCard.Seconds;
+                    action.Elapsed -= usedSkill.Seconds;
                     action.LastCastTime = ElapsedSeconds;
                     actor.Spellbook.DiscardAndDraw(action);
                     EvaluateOutcome();
@@ -533,93 +533,93 @@ namespace Equinox.Planning
             }
         }
 
-        private bool ExecuteSpellAction(
-            CombatSpellSlotRuntimeState action,
+        private bool ExecuteSkillAction(
+            CombatSkillSlotRuntimeState action,
             List<CombatantRuntimeState> opponents)
         {
-            SpellCardDefinition card = action?.Card;
-            if (card == null ||
+            SkillDefinition skill = action?.Skill;
+            if (skill == null ||
                 !action.Owner.Character.CanSpendResources(
-                    card.ManaCost,
-                    card.StaminaCost))
+                    skill.ManaCost,
+                    skill.StaminaCost))
             {
                 return false;
             }
 
             List<CombatantRuntimeState> damageTargets = null;
-            if (card.EffectKind == SpellCardEffectKind.Damage)
+            if (skill.EffectKind == SkillEffectKind.Damage)
             {
-                damageTargets = SelectSpellTargets(action, opponents);
+                damageTargets = SelectSkillTargets(action, opponents);
                 if (damageTargets.Count == 0)
                     return false;
             }
 
             if (!action.Owner.Character.TrySpendResources(
-                    card.ManaCost,
-                    card.StaminaCost))
+                    skill.ManaCost,
+                    skill.StaminaCost))
             {
                 return false;
             }
 
-            switch (card.EffectKind)
+            switch (skill.EffectKind)
             {
-                case SpellCardEffectKind.Damage:
+                case SkillEffectKind.Damage:
                     foreach (CombatantRuntimeState target in damageTargets)
-                        ResolveSpellDamage(action, target);
+                        ResolveSkillDamage(action, target);
                     break;
-                case SpellCardEffectKind.Guard:
+                case SkillEffectKind.Guard:
                 {
-                    int gained = action.Owner.GainGuard(card.Power);
-                    RaiseSpell(
+                    int gained = action.Owner.GainGuard(skill.Power);
+                    RaiseSkill(
                         JourneyCombatEventKind.Guard,
                         action.Owner,
                         action.Owner,
                         action,
                         gained,
                         $"{action.Owner.Character.Definition.Name} uses " +
-                        $"{card.Name} and gains {gained} guard.");
+                        $"{skill.Name} and gains {gained} guard.");
                     break;
                 }
-                case SpellCardEffectKind.HealHealth:
+                case SkillEffectKind.HealHealth:
                 {
                     int restored =
-                        action.Owner.Character.HealCurrentHealth(card.Power);
-                    RaiseSpell(
+                        action.Owner.Character.HealCurrentHealth(skill.Power);
+                    RaiseSkill(
                         JourneyCombatEventKind.Heal,
                         action.Owner,
                         action.Owner,
                         action,
                         restored,
                         $"{action.Owner.Character.Definition.Name} uses " +
-                        $"{card.Name} and restores {restored} HP.");
+                        $"{skill.Name} and restores {restored} HP.");
                     break;
                 }
-                case SpellCardEffectKind.RestoreStamina:
+                case SkillEffectKind.RestoreStamina:
                 {
                     int restored =
-                        action.Owner.Character.RestoreCurrentStamina(card.Power);
-                    RaiseSpell(
+                        action.Owner.Character.RestoreCurrentStamina(skill.Power);
+                    RaiseSkill(
                         JourneyCombatEventKind.Restore,
                         action.Owner,
                         action.Owner,
                         action,
                         restored,
                         $"{action.Owner.Character.Definition.Name} uses " +
-                        $"{card.Name} and restores {restored} stamina.");
+                        $"{skill.Name} and restores {restored} stamina.");
                     break;
                 }
-                case SpellCardEffectKind.RestoreMana:
+                case SkillEffectKind.RestoreMana:
                 {
                     int restored =
-                        action.Owner.Character.RestoreCurrentMana(card.Power);
-                    RaiseSpell(
+                        action.Owner.Character.RestoreCurrentMana(skill.Power);
+                    RaiseSkill(
                         JourneyCombatEventKind.Restore,
                         action.Owner,
                         action.Owner,
                         action,
                         restored,
                         $"{action.Owner.Character.Definition.Name} uses " +
-                        $"{card.Name} and restores {restored} mana.");
+                        $"{skill.Name} and restores {restored} mana.");
                     break;
                 }
             }
@@ -627,14 +627,14 @@ namespace Equinox.Planning
             return true;
         }
 
-        private static List<CombatantRuntimeState> SelectSpellTargets(
-            CombatSpellSlotRuntimeState action,
+        private static List<CombatantRuntimeState> SelectSkillTargets(
+            CombatSkillSlotRuntimeState action,
             IReadOnlyList<CombatantRuntimeState> opponents)
         {
-            if (action?.Card == null)
+            if (action?.Skill == null)
                 return new List<CombatantRuntimeState>();
 
-            if (action.Card.TargetMode == SpellCardTargetMode.AllEnemies)
+            if (action.Skill.TargetMode == SkillTargetMode.AllEnemies)
             {
                 List<CombatantRuntimeState> all =
                     new List<CombatantRuntimeState>();
@@ -739,17 +739,17 @@ namespace Equinox.Planning
             }
         }
 
-        private void ResolveSpellDamage(
-            CombatSpellSlotRuntimeState action,
+        private void ResolveSkillDamage(
+            CombatSkillSlotRuntimeState action,
             CombatantRuntimeState target)
         {
-            if (action?.Card == null || target == null || !target.IsAlive)
+            if (action?.Skill == null || target == null || !target.IsAlive)
                 return;
 
             CharacterDerivedStats ownerStats =
                 action.Owner.Character.GetDerivedStats();
             int outgoingDamage =
-                action.Card.Power + ownerStats.FlatDamageBonus;
+                action.Skill.Power + ownerStats.FlatDamageBonus;
             CharacterDerivedStats targetStats =
                 target.Character.GetDerivedStats();
             int damage = Mathf.Max(
@@ -768,19 +768,19 @@ namespace Equinox.Planning
                     $" ({absorbed} blocked by guard for {absorbed} stamina)";
             }
 
-            RaiseSpell(
+            RaiseSkill(
                 JourneyCombatEventKind.Attack,
                 action.Owner,
                 target,
                 action,
                 dealt,
                 $"{action.Owner.Character.Definition.Name} uses " +
-                $"{action.Card.Name} on {target.Character.Definition.Name} " +
+                $"{action.Skill.Name} on {target.Character.Definition.Name} " +
                 $"for {dealt}{defenseText}.");
 
             if (!target.IsAlive)
             {
-                RaiseSpell(
+                RaiseSkill(
                     JourneyCombatEventKind.Fallen,
                     action.Owner,
                     target,
@@ -867,15 +867,17 @@ namespace Equinox.Planning
 
                 if (combatant.Spellbook == null)
                     continue;
-                foreach (CombatSpellSlotRuntimeState spell
+                foreach (CombatSkillSlotRuntimeState skillSlot
                          in combatant.Spellbook.ActiveSlots)
                 {
-                    spell.Charge01 =
-                        spell.Card == null
+                    skillSlot.Charge01 =
+                        skillSlot.Skill == null
                             ? 0f
                             : Mathf.Clamp01(
-                                spell.Elapsed /
-                                Mathf.Max(0.01f, spell.Card.Seconds));
+                                skillSlot.Elapsed /
+                                Mathf.Max(
+                                    0.01f,
+                                    skillSlot.Skill.Seconds));
                 }
             }
         }
@@ -926,11 +928,11 @@ namespace Equinox.Planning
                     message));
         }
 
-        private void RaiseSpell(
+        private void RaiseSkill(
             JourneyCombatEventKind kind,
             CombatantRuntimeState actor,
             CombatantRuntimeState target,
-            CombatSpellSlotRuntimeState action,
+            CombatSkillSlotRuntimeState action,
             int amount,
             string message)
         {

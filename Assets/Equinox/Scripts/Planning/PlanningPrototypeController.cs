@@ -12,18 +12,12 @@ using UnityEngine.UI;
 namespace Equinox.Planning
 {
     /// <summary>
-    /// Between-quest party and item management built around Narvia's original
-    /// CharacterBasic prefab family. The character prefab hierarchy is never
-    /// reconstructed here: Equinox instantiates and binds the original assets.
+    /// Owns the current planning and combat prototype presentation. Character
+    /// views are instantiated from the shared CharacterUI prefab family and
+    /// bound to the runtime model without reconstructing their hierarchy.
     /// </summary>
     public sealed class PlanningPrototypeController : MonoBehaviour
     {
-        private const string HeroPrefabRoot =
-            "Narvia/Prefabs/CharacterVariants/CharactersHero/CharacterHero";
-        private const string EnemyPrefabRoot =
-            "Narvia/Prefabs/CharacterVariants/CharactersEnemy/CharacterEnemy";
-        private const string BackpackSlotPrefabPath =
-            "Narvia/Prefabs/ItemSlots/ItemSlotBackpack Variant";
         private const int FormationCapacity = FormationRules.MaxCapacity;
         private const float FormationUnitWidth = 92f;
         private const int FirstJourneyGoldReward = 35;
@@ -47,7 +41,7 @@ namespace Equinox.Planning
         private const float FloatingDamageDuration = 0.86f;
         private const float FloatingDamageRise = 76f;
         public const int ItemVisualSortingOrder = 120;
-        public const int CombatSpellCardSortingOrder = 125;
+        public const int CombatSkillSortingOrder = 125;
         public const int CombatIndicatorSortingOrder = 130;
         public const int FallenOverlaySortingOrder = 140;
         public const int CharacterStatusSortingOrder = 145;
@@ -82,9 +76,9 @@ namespace Equinox.Planning
             public Color Accent;
         }
 
-        private sealed class CombatSpellIndicator
+        private sealed class CombatSkillIndicator
         {
-            public CombatSpellSlotRuntimeState Action;
+            public CombatSkillSlotRuntimeState Action;
             public RectTransform Root;
             public Image Background;
             public Image Art;
@@ -92,7 +86,7 @@ namespace Equinox.Planning
             public Text Name;
             public Text Cost;
             public Text Charge;
-            public SpellCardDefinition DisplayedCard;
+            public SkillDefinition DisplayedSkill;
         }
 
         private enum CharacterStatusKind
@@ -195,9 +189,9 @@ namespace Equinox.Planning
             new Dictionary<CombatantRuntimeState, GameObject>();
         private readonly Dictionary<CombatItemRuntimeState, CombatItemIndicator> _combatIndicators =
             new Dictionary<CombatItemRuntimeState, CombatItemIndicator>();
-        private readonly Dictionary<CombatSpellSlotRuntimeState, CombatSpellIndicator>
-            _combatSpellIndicators =
-                new Dictionary<CombatSpellSlotRuntimeState, CombatSpellIndicator>();
+        private readonly Dictionary<CombatSkillSlotRuntimeState, CombatSkillIndicator>
+            _combatSkillIndicators =
+                new Dictionary<CombatSkillSlotRuntimeState, CombatSkillIndicator>();
         private readonly Dictionary<GameObject, CharacterStatusOverlay>
             _characterStatusOverlays =
                 new Dictionary<GameObject, CharacterStatusOverlay>();
@@ -289,6 +283,8 @@ namespace Equinox.Planning
         public PlanningDraggableItemView DraggingItem { get; private set; }
         public PlanningCharacterDragView DraggingCharacter { get; private set; }
 
+        #region Shared presentation values
+
         public static Color ItemBaseColor(ItemRarity rarity)
         {
             switch (rarity)
@@ -320,6 +316,10 @@ namespace Equinox.Planning
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        #endregion
+
+        #region Lifecycle and screen bootstrap
+
         private static void EnsurePrototypeExists()
         {
             string sceneName = SceneManager.GetActiveScene().name;
@@ -394,6 +394,10 @@ namespace Equinox.Planning
             _spriteCache[resourcePath] = sprite;
             return sprite;
         }
+
+        #endregion
+
+        #region Inventory and party drag interaction
 
         public ItemInstance GetItem(PlanningItemSlotView slot)
         {
@@ -957,6 +961,10 @@ namespace Equinox.Planning
             return true;
         }
 
+        #endregion
+
+        #region Tooltip interaction
+
         public void ShowItemInfo(ItemInstance item, Vector2 screenPosition)
         {
             if (item == null)
@@ -990,7 +998,7 @@ namespace Equinox.Planning
         }
 
         public void ShowSkillInfo(
-            SpellCardDefinition skill,
+            SkillDefinition skill,
             Vector2 screenPosition)
         {
             if (skill == null)
@@ -1002,10 +1010,10 @@ namespace Equinox.Planning
             string target;
             switch (skill.TargetMode)
             {
-                case SpellCardTargetMode.AllEnemies:
+                case SkillTargetMode.AllEnemies:
                     target = "ALL ENEMIES";
                     break;
-                case SpellCardTargetMode.EnemyInFront:
+                case SkillTargetMode.EnemyInFront:
                     target = "ENEMY IN FRONT";
                     break;
                 default:
@@ -1018,7 +1026,7 @@ namespace Equinox.Planning
                 $"RARITY  //  {skill.Rarity.ToString().ToUpperInvariant()} SKILL",
                 $"EFFECT  //  {skill.Effect}",
                 $"TARGET  //  {target}",
-                $"CAST  //  {SpellCardTimingAndCost(skill)}",
+                $"CAST  //  {SkillTimingAndCost(skill)}",
                 "AFTER USE  //  DISCARD, THEN DRAW THE NEXT SKILL"
             };
             ShowTooltip(
@@ -1048,6 +1056,10 @@ namespace Equinox.Planning
 
             PositionTooltip(screenPosition);
         }
+
+        #endregion
+
+        #region Root UI construction
 
         private void InitializeModel()
         {
@@ -1131,7 +1143,7 @@ namespace Equinox.Planning
             _planningRoot = CreatePanel("Background", canvasRect, Background);
             Stretch(_planningRoot);
 
-            _partyRoot = CreateRect("Narvia Hero Formation", _planningRoot);
+            _partyRoot = CreateRect("Hero Formation", _planningRoot);
             PlaceTopLeft(_partyRoot, 20f, 20f, 820f, 1040f);
             VerticalLayoutGroup partyLayout =
                 _partyRoot.gameObject.AddComponent<VerticalLayoutGroup>();
@@ -1205,6 +1217,10 @@ namespace Equinox.Planning
             PlaceTopLeft(_managementContent, 24f, 78f, 982f, 936f);
             ShowMainHub();
         }
+
+        #endregion
+
+        #region Lodge navigation
 
         private void ShowMainHub()
         {
@@ -1319,6 +1335,10 @@ namespace Equinox.Planning
             PlaceTopLeft(body.rectTransform, 30f, 56f, 720f, 34f);
         }
 
+        #endregion
+
+        #region Spellbook inspection
+
         private void ShowSpellbook(CharacterState character)
         {
             if (character == null ||
@@ -1386,7 +1406,7 @@ namespace Equinox.Planning
                 48f);
 
             RectTransform grid = CreatePanel(
-                "Spellbook Cards",
+                "Spellbook Skills",
                 _managementContent,
                 new Color32(14, 18, 24, 255));
             PlaceTopLeft(grid, 0f, 92f, 982f, 820f);
@@ -1401,17 +1421,17 @@ namespace Equinox.Planning
             layout.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
             layout.constraintCount = 4;
 
-            Dictionary<SpellCardDefinition, int> copyNumbers =
-                new Dictionary<SpellCardDefinition, int>();
-            foreach (SpellCardDefinition card in character.Spellbook)
+            Dictionary<SkillDefinition, int> copyNumbers =
+                new Dictionary<SkillDefinition, int>();
+            foreach (SkillDefinition skill in character.Spellbook)
             {
-                if (card == null)
+                if (skill == null)
                     continue;
 
-                copyNumbers.TryGetValue(card, out int copyNumber);
+                copyNumbers.TryGetValue(skill, out int copyNumber);
                 copyNumber++;
-                copyNumbers[card] = copyNumber;
-                CreateSpellbookCard(grid, card, copyNumber);
+                copyNumbers[skill] = copyNumber;
+                CreateSpellbookSkill(grid, skill, copyNumber);
             }
         }
 
@@ -1450,9 +1470,9 @@ namespace Equinox.Planning
             RefreshCombatSpellbookHeader();
 
             ClearChildren(_combatSpellbookContent);
-            Dictionary<SpellCardDefinition, int> copyNumbers =
-                new Dictionary<SpellCardDefinition, int>();
-            foreach (SpellCardDefinition skill in character.Spellbook)
+            Dictionary<SkillDefinition, int> copyNumbers =
+                new Dictionary<SkillDefinition, int>();
+            foreach (SkillDefinition skill in character.Spellbook)
             {
                 if (skill == null)
                     continue;
@@ -1460,7 +1480,7 @@ namespace Equinox.Planning
                 copyNumbers.TryGetValue(skill, out int copyNumber);
                 copyNumber++;
                 copyNumbers[skill] = copyNumber;
-                CreateSpellbookCard(
+                CreateSpellbookSkill(
                     _combatSpellbookContent,
                     skill,
                     copyNumber);
@@ -1616,12 +1636,12 @@ namespace Equinox.Planning
             return null;
         }
 
-        private void CreateSpellbookCard(
+        private void CreateSpellbookSkill(
             RectTransform parent,
-            SpellCardDefinition card,
+            SkillDefinition skill,
             int copyNumber)
         {
-            bool uncommon = card.Rarity == SpellCardRarity.Uncommon;
+            bool uncommon = skill.Rarity == SkillRarity.Uncommon;
             Color outer = uncommon
                 ? (Color)new Color32(55, 105, 65, 255)
                 : (Color)new Color32(93, 94, 91, 255);
@@ -1631,7 +1651,7 @@ namespace Equinox.Planning
             Color ink = new Color32(46, 38, 29, 255);
 
             RectTransform cardRoot = CreatePanel(
-                $"{card.Name} {copyNumber}",
+                $"{skill.Name} {copyNumber}",
                 parent,
                 outer);
             Outline border = cardRoot.gameObject.AddComponent<Outline>();
@@ -1649,7 +1669,7 @@ namespace Equinox.Planning
             Image art = CreateImage(
                 "Printed Illustration",
                 page,
-                LoadSprite(card.IconResource),
+                LoadSprite(skill.IconResource),
                 Color.white,
                 true);
             PlaceTopLeft(art.rectTransform, 10f, 10f, 198f, 90f);
@@ -1658,7 +1678,11 @@ namespace Equinox.Planning
             RectTransform wash = CreatePanel(
                 "Ink Wash",
                 art.rectTransform,
-                new Color(card.Accent.r, card.Accent.g, card.Accent.b, 0.14f));
+                new Color(
+                    skill.Accent.r,
+                    skill.Accent.g,
+                    skill.Accent.b,
+                    0.14f));
             Stretch(wash);
             wash.GetComponent<Image>().raycastTarget = false;
 
@@ -1679,7 +1703,7 @@ namespace Equinox.Planning
             Text name = CreateText(
                 "Name",
                 page,
-                card.Name.ToUpperInvariant(),
+                skill.Name.ToUpperInvariant(),
                 15,
                 ink,
                 TextAnchor.MiddleCenter,
@@ -1692,7 +1716,7 @@ namespace Equinox.Planning
             Text effect = CreateText(
                 "Effect",
                 page,
-                card.Effect,
+                skill.Effect,
                 11,
                 ink,
                 TextAnchor.UpperCenter,
@@ -1702,7 +1726,7 @@ namespace Equinox.Planning
             Text timing = CreateText(
                 "Timing and Cost",
                 page,
-                SpellCardTimingAndCost(card),
+                SkillTimingAndCost(skill),
                 11,
                 new Color32(69, 54, 38, 255),
                 TextAnchor.MiddleCenter,
@@ -1710,27 +1734,31 @@ namespace Equinox.Planning
             PlaceTopLeft(timing.rectTransform, 10f, 218f, 198f, 24f);
         }
 
-        private static string SpellCardTimingAndCost(
-            SpellCardDefinition card)
+        private static string SkillTimingAndCost(
+            SkillDefinition skill)
         {
-            if (card == null)
+            if (skill == null)
                 return string.Empty;
 
             string cost = string.Empty;
-            if (card.StaminaCost > 0)
-                cost = $"{card.StaminaCost} SP";
-            if (card.ManaCost > 0)
+            if (skill.StaminaCost > 0)
+                cost = $"{skill.StaminaCost} SP";
+            if (skill.ManaCost > 0)
             {
                 cost =
                     string.IsNullOrEmpty(cost)
-                        ? $"{card.ManaCost} MP"
-                        : $"{cost} + {card.ManaCost} MP";
+                        ? $"{skill.ManaCost} MP"
+                        : $"{cost} + {skill.ManaCost} MP";
             }
 
             return string.IsNullOrEmpty(cost)
-                ? $"{card.Seconds:0.#}s  //  NO COST"
-                : $"{card.Seconds:0.#}s  //  {cost}";
+                ? $"{skill.Seconds:0.#}s  //  NO COST"
+                : $"{skill.Seconds:0.#}s  //  {cost}";
         }
+
+        #endregion
+
+        #region Shop
 
         private void ShowShop()
         {
@@ -2102,6 +2130,10 @@ namespace Equinox.Planning
                 Gold);
         }
 
+        #endregion
+
+        #region Journey and combat presentation
+
         private void ShowJourneySelection()
         {
             _partyManagementOpen = false;
@@ -2324,7 +2356,7 @@ namespace Equinox.Planning
             _battlePlayerRoot = _partyRoot;
 
             _battleEnemyRoot = CreateRect(
-                "Mirrored Narvia Enemy Formation",
+                "Enemy Formation",
                 _battleRoot);
             PlaceTopLeft(_battleEnemyRoot, 1080f, 20f, 820f, 1040f);
             ConfigureCombatFormationLayout(
@@ -2450,7 +2482,7 @@ namespace Equinox.Planning
                 BindExistingPartyCombatantView(player);
 
             RebuildBattleItemPresentationAfterLayout();
-            // Narvia's nested layout groups finish resolving at the end of the
+            // The nested prefab layout groups finish resolving at the end of the
             // frame. Repeat twice after that point so multi-slot item bounds use
             // the final combat-prefab geometry, rather than one-cell placeholders.
             _battleLayoutRefreshFramesRemaining = 2;
@@ -2485,7 +2517,7 @@ namespace Equinox.Planning
                     _battleSlotViews.Add(view);
                 }
             }
-            BindCombatSpellSlots(instance, combatant);
+            BindCombatSkillSlots(instance, combatant);
 
             if (!combatant.IsAlive)
                 SetCombatantFallen(combatant);
@@ -2510,9 +2542,11 @@ namespace Equinox.Planning
             bool useEnemyPrefab)
         {
             CharacterState character = combatant.Character;
-            int size = NarviaSizeFor(character);
-            string prefabRoot = useEnemyPrefab ? EnemyPrefabRoot : HeroPrefabRoot;
-            string resourcePath = $"{prefabRoot}{size} Variant";
+            int size = FormationSizeFor(character);
+            string resourcePath =
+                PlanningResourcePaths.CharacterPrefab(
+                    useEnemyPrefab,
+                    size);
             GameObject prefab = Resources.Load<GameObject>(resourcePath);
             if (prefab == null)
             {
@@ -2532,7 +2566,8 @@ namespace Equinox.Planning
 
             GameObject instance = Instantiate(prefab, wrapper, false);
             instance.name =
-                $"{character.Definition.Name} // Narvia {(useEnemyPrefab ? "Enemy" : "Hero")} {size}";
+                $"{character.Definition.Name} // " +
+                $"{(useEnemyPrefab ? "Enemy" : "Hero")} {size}";
             CanvasGroup combatCanvasGroup = EnsureCanvasGroup(instance);
             if (combatCanvasGroup != null)
                 combatCanvasGroup.alpha = combatant.IsAlive ? 1f : 0.48f;
@@ -2556,7 +2591,7 @@ namespace Equinox.Planning
             _combatantObjects[combatant] = instance;
             BindCharacterData(instance, character);
             BindCombatItemSlots(instance, combatant);
-            BindCombatSpellSlots(instance, combatant);
+            BindCombatSkillSlots(instance, combatant);
             if (!combatant.IsAlive)
                 SetCombatantFallen(combatant);
         }
@@ -2590,7 +2625,7 @@ namespace Equinox.Planning
                     narviaSlot.GetComponent<PlanningItemSlotView>();
                 if (view == null)
                     view = narviaSlot.gameObject.AddComponent<PlanningItemSlotView>();
-                view.ConfigureNarviaEquipment(
+                view.ConfigurePrefabEquipment(
                     this,
                     combatant.Character,
                     slotId,
@@ -2606,7 +2641,7 @@ namespace Equinox.Planning
                 view.Refresh();
         }
 
-        private void BindCombatSpellSlots(
+        private void BindCombatSkillSlots(
             GameObject characterObject,
             CombatantRuntimeState combatant)
         {
@@ -2633,7 +2668,7 @@ namespace Equinox.Planning
 
                 // CharacterBasic defines ItemsCards as the book followed by
                 // one direct dark slot per active skill. The slot's Image is
-                // deliberately nested in Narvia's prefab, so requiring an
+                // deliberately nested in the slot prefab, so requiring an
                 // Image on this root incorrectly rejects every valid slot.
                 darkSlots.Add(rect);
             }
@@ -2643,9 +2678,9 @@ namespace Equinox.Planning
                 combatant.Spellbook.ActiveSlots.Count);
             for (int index = 0; index < count; index++)
             {
-                CombatSpellSlotRuntimeState action =
+                CombatSkillSlotRuntimeState action =
                     combatant.Spellbook.ActiveSlots[index];
-                CreateCombatSpellIndicator(darkSlots[index], action);
+                CreateCombatSkillIndicator(darkSlots[index], action);
             }
 
             if (count < combatant.Spellbook.ActiveSlots.Count)
@@ -2657,9 +2692,9 @@ namespace Equinox.Planning
             }
         }
 
-        private void CreateCombatSpellIndicator(
+        private void CreateCombatSkillIndicator(
             RectTransform slot,
-            CombatSpellSlotRuntimeState action)
+            CombatSkillSlotRuntimeState action)
         {
             if (slot == null || action == null)
                 return;
@@ -2671,13 +2706,13 @@ namespace Equinox.Planning
             Stretch(root, 4f);
             Canvas canvas = root.gameObject.AddComponent<Canvas>();
             canvas.overrideSorting = true;
-            canvas.sortingOrder = CombatSpellCardSortingOrder;
+            canvas.sortingOrder = CombatSkillSortingOrder;
             root.gameObject.AddComponent<GraphicRaycaster>();
             CanvasGroup group = root.gameObject.AddComponent<CanvasGroup>();
             group.interactable = true;
             group.blocksRaycasts = true;
-            PlanningSkillCardView inspection =
-                root.gameObject.AddComponent<PlanningSkillCardView>();
+            PlanningSkillView inspection =
+                root.gameObject.AddComponent<PlanningSkillView>();
             inspection.Configure(this, action);
 
             Image art = CreateImage(
@@ -2735,7 +2770,7 @@ namespace Equinox.Planning
             outline.effectColor = new Color32(0, 0, 0, 235);
             outline.effectDistance = new Vector2(1f, -1f);
 
-            CombatSpellIndicator indicator = new CombatSpellIndicator
+            CombatSkillIndicator indicator = new CombatSkillIndicator
             {
                 Action = action,
                 Root = root,
@@ -2746,33 +2781,33 @@ namespace Equinox.Planning
                 Cost = cost,
                 Charge = charge
             };
-            _combatSpellIndicators[action] = indicator;
-            UpdateCombatSpellIndicator(indicator);
+            _combatSkillIndicators[action] = indicator;
+            UpdateCombatSkillIndicator(indicator);
         }
 
-        private void UpdateCombatSpellIndicator(
-            CombatSpellIndicator indicator)
+        private void UpdateCombatSkillIndicator(
+            CombatSkillIndicator indicator)
         {
             if (indicator?.Action == null || indicator.Root == null)
                 return;
 
-            SpellCardDefinition card = indicator.Action.Card;
+            SkillDefinition skill = indicator.Action.Skill;
             bool ownerAlive = indicator.Action.Owner.IsAlive;
-            indicator.Root.gameObject.SetActive(card != null);
-            if (card == null)
+            indicator.Root.gameObject.SetActive(skill != null);
+            if (skill == null)
                 return;
 
-            if (!ReferenceEquals(indicator.DisplayedCard, card))
+            if (!ReferenceEquals(indicator.DisplayedSkill, skill))
             {
-                indicator.DisplayedCard = card;
+                indicator.DisplayedSkill = skill;
                 bool uncommon =
-                    card.Rarity == SpellCardRarity.Uncommon;
+                    skill.Rarity == SkillRarity.Uncommon;
                 indicator.Background.color = uncommon
                     ? (Color)new Color32(112, 164, 102, 255)
                     : (Color)new Color32(184, 174, 148, 255);
-                indicator.Art.sprite = LoadSprite(card.IconResource);
-                indicator.Name.text = card.Name.ToUpperInvariant();
-                indicator.Cost.text = SpellCardShortCost(card);
+                indicator.Art.sprite = LoadSprite(skill.IconResource);
+                indicator.Name.text = skill.Name.ToUpperInvariant();
+                indicator.Cost.text = SkillShortCost(skill);
             }
 
             float charge = ownerAlive
@@ -2786,8 +2821,8 @@ namespace Equinox.Planning
 
             bool canPay =
                 indicator.Action.Owner.Character.CanSpendResources(
-                    card.ManaCost,
-                    card.StaminaCost);
+                    skill.ManaCost,
+                    skill.StaminaCost);
             bool flashing =
                 ownerAlive &&
                 _battle != null &&
@@ -2795,7 +2830,7 @@ namespace Equinox.Planning
             Color fillColor = flashing
                 ? Color.white
                 : canPay
-                    ? card.Accent
+                    ? skill.Accent
                     : Red;
             fillColor.a = flashing ? 0.78f : 0.42f;
             indicator.Fill.color = fillColor;
@@ -2803,35 +2838,35 @@ namespace Equinox.Planning
                 !ownerAlive
                     ? "INACTIVE"
                     : charge >= 0.999f && !canPay
-                        ? $"NEEDS\n{SpellCardShortCost(card)}"
+                        ? $"NEEDS\n{SkillShortCost(skill)}"
                         : $"{Mathf.RoundToInt(charge * 100f)}%";
         }
 
-        private static string SpellCardShortCost(
-            SpellCardDefinition card)
+        private static string SkillShortCost(
+            SkillDefinition skill)
         {
-            if (card == null)
+            if (skill == null)
                 return string.Empty;
-            if (card.ManaCost > 0 && card.StaminaCost > 0)
-                return $"{card.ManaCost}MP+{card.StaminaCost}SP";
-            if (card.ManaCost > 0)
-                return $"{card.ManaCost} MP";
-            if (card.StaminaCost > 0)
-                return $"{card.StaminaCost} SP";
+            if (skill.ManaCost > 0 && skill.StaminaCost > 0)
+                return $"{skill.ManaCost}MP+{skill.StaminaCost}SP";
+            if (skill.ManaCost > 0)
+                return $"{skill.ManaCost} MP";
+            if (skill.StaminaCost > 0)
+                return $"{skill.StaminaCost} SP";
             return "FREE";
         }
 
-        private void ClearCombatSpellIndicators()
+        private void ClearCombatSkillIndicators()
         {
-            foreach (CombatSpellIndicator indicator
-                     in _combatSpellIndicators.Values)
+            foreach (CombatSkillIndicator indicator
+                     in _combatSkillIndicators.Values)
             {
                 if (indicator?.Root == null)
                     continue;
                 indicator.Root.gameObject.SetActive(false);
                 Destroy(indicator.Root.gameObject);
             }
-            _combatSpellIndicators.Clear();
+            _combatSkillIndicators.Clear();
         }
 
         private void RebuildBattleItemPresentationAfterLayout()
@@ -3043,10 +3078,10 @@ namespace Equinox.Planning
 
             foreach (CombatItemIndicator indicator in _combatIndicators.Values)
                 UpdateCombatItemIndicator(indicator);
-            foreach (CombatSpellIndicator indicator
-                     in _combatSpellIndicators.Values)
+            foreach (CombatSkillIndicator indicator
+                     in _combatSkillIndicators.Values)
             {
-                UpdateCombatSpellIndicator(indicator);
+                UpdateCombatSkillIndicator(indicator);
             }
             if (_combatSpellbookPanel != null &&
                 _combatSpellbookPanel.gameObject.activeSelf)
@@ -3630,12 +3665,12 @@ namespace Equinox.Planning
             }
             if (combatant.Spellbook != null)
             {
-                foreach (CombatSpellSlotRuntimeState action
+                foreach (CombatSkillSlotRuntimeState action
                          in combatant.Spellbook.ActiveSlots)
                 {
-                    if (_combatSpellIndicators.TryGetValue(
+                    if (_combatSkillIndicators.TryGetValue(
                             action,
-                            out CombatSpellIndicator indicator) &&
+                            out CombatSkillIndicator indicator) &&
                         indicator?.Root != null)
                     {
                         indicator.Root.gameObject.SetActive(false);
@@ -3831,7 +3866,7 @@ namespace Equinox.Planning
             _battlePaused = false;
             _battleLayoutRefreshFramesRemaining = 0;
             ClearCombatItemIndicators();
-            ClearCombatSpellIndicators();
+            ClearCombatSkillIndicators();
             ClearCombatEffects();
             if (_battlePauseButton != null)
                 _battlePauseButton.interactable = false;
@@ -4135,7 +4170,7 @@ namespace Equinox.Planning
             _battleSlotViews.Clear();
             _combatantObjects.Clear();
             ClearCombatItemIndicators();
-            ClearCombatSpellIndicators();
+            ClearCombatSkillIndicators();
             ClearCombatEffects();
             _enemyExitAnimations.Clear();
             _enemyReflowAnimations.Clear();
@@ -4186,6 +4221,10 @@ namespace Equinox.Planning
             ShowMainHub();
             UpdateResourceCounters();
         }
+
+        #endregion
+
+        #region Persistent HUD
 
         private void SetPersistentHudCombatPosition(bool combat)
         {
@@ -4552,6 +4591,10 @@ namespace Equinox.Planning
             HideTooltip();
         }
 
+        #endregion
+
+        #region Party management
+
         private void ShowPartyManagement()
         {
             _partyManagementOpen = true;
@@ -4842,6 +4885,10 @@ namespace Equinox.Planning
             HideTooltip();
         }
 
+        #endregion
+
+        #region Shared overlays and character presentation
+
         private void BuildTooltip(RectTransform canvasRect)
         {
             _tooltipRoot = CreatePanel(
@@ -4912,11 +4959,16 @@ namespace Equinox.Planning
 
         private void BuildBackpack()
         {
-            GameObject prefab = Resources.Load<GameObject>(BackpackSlotPrefabPath);
+            GameObject prefab = Resources.Load<GameObject>(
+                PlanningResourcePaths.BackpackSlotPrefab);
             if (prefab == null)
             {
-                Debug.LogError($"[Equinox] Missing Narvia prefab at Resources/{BackpackSlotPrefabPath}.");
-                ShowMissingPrefab(_backpackGrid, "Narvia backpack slot prefab is missing.");
+                Debug.LogError(
+                    "[Equinox] Missing backpack slot prefab at Resources/" +
+                    PlanningResourcePaths.BackpackSlotPrefab + ".");
+                ShowMissingPrefab(
+                    _backpackGrid,
+                    "Backpack slot prefab is missing.");
                 return;
             }
 
@@ -4951,7 +5003,10 @@ namespace Equinox.Planning
                     slotObject.GetComponent<PlanningItemSlotView>();
                 if (view == null)
                     view = slotObject.AddComponent<PlanningItemSlotView>();
-                view.ConfigureNarviaBackpack(this, index, $"Backpack slot {index + 1}");
+                view.ConfigurePrefabBackpack(
+                    this,
+                    index,
+                    $"Backpack slot {index + 1}");
                 _slotViews.Add(view);
             }
 
@@ -4967,21 +5022,23 @@ namespace Equinox.Planning
             ClearChildren(_partyRoot);
 
             foreach (CharacterState character in _party)
-                CreateCharacterFromNarviaPrefab(character);
+                CreateCharacterFromPrefab(character);
 
             LayoutRebuilder.ForceRebuildLayoutImmediate(_partyRoot);
             RefreshAllItemSlots();
             UpdatePartyCount();
         }
 
-        private void CreateCharacterFromNarviaPrefab(CharacterState character)
+        private void CreateCharacterFromPrefab(CharacterState character)
         {
-            int size = NarviaSizeFor(character);
-            string resourcePath = $"{HeroPrefabRoot}{size} Variant";
+            int size = FormationSizeFor(character);
+            string resourcePath =
+                PlanningResourcePaths.CharacterPrefab(false, size);
             GameObject prefab = Resources.Load<GameObject>(resourcePath);
             if (prefab == null)
             {
-                Debug.LogError($"[Equinox] Missing Narvia prefab at Resources/{resourcePath}.");
+                Debug.LogError(
+                    $"[Equinox] Missing character prefab at Resources/{resourcePath}.");
                 RectTransform message = CreatePanel(
                     $"Missing {character.Definition.Name}",
                     _partyRoot,
@@ -4991,7 +5048,7 @@ namespace Equinox.Planning
                 Text text = CreateText(
                     "Error",
                     message,
-                    $"Missing Narvia CharacterHero{size} Variant prefab",
+                    $"Missing CharacterHero{size} Variant prefab",
                     18,
                     Red,
                     TextAnchor.MiddleCenter,
@@ -5001,7 +5058,7 @@ namespace Equinox.Planning
             }
 
             GameObject instance = Instantiate(prefab, _partyRoot, false);
-            instance.name = $"{character.Definition.Name} // Narvia Hero {size}";
+            instance.name = $"{character.Definition.Name} // Hero {size}";
             _characterObjects[character] = instance;
 
             RectTransform rootRect = instance.GetComponent<RectTransform>();
@@ -5029,7 +5086,7 @@ namespace Equinox.Planning
                     character.CurrentHealth <= 0
                         ? (Color)new Color32(150, 150, 150, 255)
                         : Color.white;
-                // Size-four portraits are authored for Narvia's 3:4 avatar frame,
+                // Size-four portraits are authored for the 3:4 avatar frame,
                 // so they can fill it naturally without distorting the artwork.
                 portrait.preserveAspect = true;
             }
@@ -5542,7 +5599,12 @@ namespace Equinox.Planning
                     narviaSlot.GetComponent<PlanningItemSlotView>();
                 if (view == null)
                     view = narviaSlot.gameObject.AddComponent<PlanningItemSlotView>();
-                view.ConfigureNarviaEquipment(this, character, slotId, kind, label);
+                view.ConfigurePrefabEquipment(
+                    this,
+                    character,
+                    slotId,
+                    kind,
+                    label);
                 characterViews.Add(view);
                 _partySlotViews.Add(view);
                 _slotViews.Add(view);
@@ -5680,128 +5742,6 @@ namespace Equinox.Planning
             return false;
         }
 
-#if false // Retired button/arrow roster. Party management is drag-and-drop only.
-        private void RebuildRoster()
-        {
-            ClearChildren(_rosterRoot);
-
-            foreach (CharacterState character in _characters)
-            {
-                CharacterState captured = character;
-                int partyIndex = _party.IndexOf(character);
-                bool selected = partyIndex >= 0;
-
-                RectTransform row = CreatePanel(
-                    $"Roster {character.Definition.Name}",
-                    _rosterRoot,
-                    selected ? PanelRaised : Panel);
-                AddLayoutElement(row, -1f, 50f);
-
-                Text order = CreateText(
-                    "Order",
-                    row,
-                    selected ? $"#{partyIndex + 1}" : "—",
-                    16,
-                    selected ? Teal : Muted,
-                    TextAnchor.MiddleCenter,
-                    FontStyle.Bold);
-                SetAnchors(order.rectTransform, 0f, 0f, 0.07f, 1f, 0f);
-
-                Text name = CreateText(
-                    "Name",
-                    row,
-                    $"{character.Definition.Name}  //  SIZE {NarviaSizeFor(character)}",
-                    15,
-                    Ink,
-                    TextAnchor.MiddleLeft,
-                    FontStyle.Bold);
-                SetAnchors(name.rectTransform, 0.08f, 0f, 0.58f, 1f, 0f);
-
-                Button toggle = CreateButton(
-                    "Toggle",
-                    row,
-                    selected ? "REMOVE" : "ADD",
-                    12,
-                    selected ? Ink : Teal,
-                    selected ? new Color32(78, 56, 54, 255) : new Color32(38, 76, 67, 255),
-                    () => ToggleCharacter(captured));
-                SetAnchors(toggle.GetComponent<RectTransform>(), 0.60f, 0.13f, 0.76f, 0.87f, 0f);
-
-                Button up = CreateButton(
-                    "Up",
-                    row,
-                    "▲",
-                    14,
-                    Ink,
-                    PanelRaised,
-                    () => MoveCharacter(captured, -1));
-                SetAnchors(up.GetComponent<RectTransform>(), 0.78f, 0.13f, 0.87f, 0.87f, 0f);
-                up.interactable = selected && partyIndex > 0;
-
-                Button down = CreateButton(
-                    "Down",
-                    row,
-                    "▼",
-                    14,
-                    Ink,
-                    PanelRaised,
-                    () => MoveCharacter(captured, 1));
-                SetAnchors(down.GetComponent<RectTransform>(), 0.89f, 0.13f, 0.98f, 0.87f, 0f);
-                down.interactable = selected && partyIndex < _party.Count - 1;
-            }
-
-            UpdatePartyCount();
-        }
-
-        private void ToggleCharacter(CharacterState character)
-        {
-            int index = _party.IndexOf(character);
-            if (index >= 0)
-            {
-                if (_party.Count <= 2)
-                {
-                    ShowMessage(
-                        "FORMATION NEEDS THREE",
-                        "Add another hero before removing anyone else.",
-                        Red);
-                    return;
-                }
-
-                _party.RemoveAt(index);
-            }
-            else
-            {
-                if (_party.Count >= 3)
-                {
-                    ShowMessage(
-                        "FORMATION IS FULL",
-                        "Remove one selected hero, then add this hero.",
-                        Red);
-                    return;
-                }
-
-                _party.Add(character);
-            }
-
-            RebuildParty();
-            RebuildRoster();
-        }
-
-        private void MoveCharacter(CharacterState character, int direction)
-        {
-            int from = _party.IndexOf(character);
-            int to = from + direction;
-            if (from < 0 || to < 0 || to >= _party.Count)
-                return;
-
-            CharacterState swap = _party[to];
-            _party[to] = character;
-            _party[from] = swap;
-            RebuildParty();
-            RebuildRoster();
-        }
-
-#endif
 
         private void UpdatePartyCount()
         {
@@ -5822,6 +5762,10 @@ namespace Equinox.Planning
                 _partyCapacityText.color = color;
             }
         }
+
+        #endregion
+
+        #region Feedback and tooltip presentation
 
         private void ShowMessage(string title, string body, Color accent)
         {
@@ -5911,6 +5855,10 @@ namespace Equinox.Planning
             RectTransform rect = text.rectTransform;
             rect.sizeDelta = new Vector2(420f, 100f);
         }
+
+        #endregion
+
+        #region Inventory placement model
 
         private bool TryPlanItemMove(
             PlanningItemSlotView source,
@@ -6716,7 +6664,7 @@ namespace Equinox.Planning
                 character.Equipment[slot] = item;
         }
 
-        private static int NarviaSizeFor(CharacterState character)
+        private static int FormationSizeFor(CharacterState character)
         {
             return Mathf.Clamp(character.Definition.FormationSize, 2, 4);
         }
@@ -6733,6 +6681,10 @@ namespace Equinox.Planning
                 default: return EquipmentSlotId.Trinket6;
             }
         }
+
+        #endregion
+
+        #region Formatting, resource lookup, and UI primitives
 
         private static string ItemTagsText(ItemDefinition definition)
         {
@@ -7039,5 +6991,7 @@ namespace Equinox.Planning
             rect.offsetMax =
                 localMax - parentBottomLeft - new Vector2(inset, inset);
         }
+
+        #endregion
     }
 }

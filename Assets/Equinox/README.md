@@ -1,67 +1,82 @@
 # Equinox planning prototype
 
-Open `Assets/Equinox/Scenes/PlanningPrototype.unity`, then enter Play Mode.
-You can also use `Equinox > Play Planning Prototype` from Unity's top menu.
+## Quick start
 
-## Current interactions
+Open `Scenes/PlanningPrototype.unity` with Unity `6000.4.1f1`, then enter Play
+Mode. The Unity `Equinox` menu provides the normal entry points:
+
+- `Project Overview` opens a read-only catalog and asset browser.
+- `Open Planning Prototype` opens the playable scene.
+- `Play Planning Prototype` opens the scene and enters Play Mode.
+- `Capture Planning Prototype Preview` runs the validation harness and captures
+  a preview after the checks pass.
+
+Prototype data is created when Play Mode starts. It is not saved to project
+assets yet, so stopping Play Mode resets the current party, inventory, gold,
+week, and character resources.
+
+## Current playable scope
 
 - The lodge contains Party Management, Shop, Smith, and Journey screens.
-- Party Management uses a 10-space formation. Heroes are added, removed, and
-  reordered by dragging their portrait cards.
-- Player characters stay on the left during management and combat. Enemies use
-  Narvia's mirrored character layouts on the right during combat.
-- The backpack remains available from the lower-right resource strip.
-- Week 1 and 100 gold are the starting resources. Completed journeys advance the
-  week, and victories award gold.
-- Equipped items can be moved between compatible character slots and the shared
-  backpack. Items in the backpack can be sold for half their listed value.
-- Equipment is locked during combat, while the backpack remains inspectable.
-- Character HP, MP, SP, and statistics update immediately after every equipment
-  move. Increasing maximum HP does not heal current HP.
-- Combat is automatic and has no time cap. Current hero HP, MP, and SP persist
-  after the journey.
+- The party occupies at most ten formation rows. Characters use two, three, or
+  four rows and can be reordered by drag and drop.
+- The shared backpack is a contiguous 6-by-4 grid. Items can span one, two, or
+  three horizontal cells and retain that footprint when equipped, moved,
+  bought, sold, or returned from a reserve character.
+- Equipment moves are atomic and respect helmet, armor, hand, and trinket tag
+  rules. Derived stats and status icons update immediately.
+- Every character owns a spellbook containing skills. Starting spellbooks use
+  ten common skills and one uncommon skill. Active skills cycle through draw
+  and discard piles during automatic combat.
+- The first journey is an automatic battle with formation-row targeting,
+  item/skill timers, guard, damage animation, enemy fall/reflow animation,
+  pause, battle history, and a result summary.
+- Hero HP, MP, and SP persist after a journey. A battle has no artificial time
+  limit and ends only when one side has no living combatants.
 
-## Item system
+## Project map
 
-- Items occupy one, two, or three adjacent horizontal cells.
-- Every item is presented on a continuous footprint-sized base with a border.
-  All current items use the Common gray treatment. The rarity palette is already
-  prepared for Rare blue, Epic purple, and Legendary gold backgrounds.
-- The backpack is a contiguous 6-by-4 grid. Multi-cell items cannot wrap to the
-  next row or overlap another item.
-- Multi-slot equipment follows the same rule. Longinus's six trinket slots are
-  treated as two separate rows of three, so an item can never expand across both
-  rows when dropped on an edge slot.
-- A move or swap is atomic: it succeeds only if the complete footprint of both
-  items fits, otherwise the inventory is restored unchanged.
-- Helmet slots accept the `Helmet` tag.
-- Armor slots accept the `Armor` tag.
-- Hand slots accept any item except `Helmet` or `Armor`.
-- Trinket slots accept the `Trinket` tag.
-- Tooltips display an item's footprint, tags, usable effect, active effect,
-  passive effect, and value.
+| Location | Responsibility |
+| --- | --- |
+| `Scenes` | Playable scene entry points. |
+| `Resources/Art` | Equinox portraits, item art, skill art, UI art, and status art loaded at runtime. |
+| `Resources/CharacterUI` | Shared hero/enemy layouts, item-slot prefabs, bars, fonts, and layout art. |
+| `Scripts/Planning/PlanningData.cs` | Domain definitions, runtime character/inventory state, and the code-authored content catalog. |
+| `Scripts/Planning/JourneyCombat.cs` | Automatic-combat state, targeting, skill cycling, damage, guard, and combat events. |
+| `Scripts/Planning/PlanningPrototypeController.cs` | Scene/UI orchestration. Feature regions make this runtime-built prototype view easy to navigate. |
+| `Scripts/Planning/PlanningItemSlotView.cs` | Item inspection, drag/drop, footprint presentation, and slot input. |
+| `Scripts/Planning/PlanningSkillView.cs` | Read-only combat skill inspection. |
+| `Scripts/Planning/PlanningResourcePaths.cs` | Canonical `Resources.Load` paths for shared prefabs and assets. |
+| `Scripts/PrefabContracts` | Small components serialized by the shared prefabs. |
+| `Scripts/Editor` | Project Overview, menu commands, automatic art import settings, and validation. |
 
-The current item catalog is:
+Runtime and editor code compile in separate `Equinox.Runtime` and
+`Equinox.Editor` assemblies. This keeps editor-only APIs out of builds and makes
+dependency errors easier to locate.
 
-- Wooden Sword: 1 cell; deals 6 damage every 6 seconds.
-- Short Sword: 1 cell; deals 10 damage every 8 seconds.
-- Two-Handed Axe: 2 cells; deals 15 damage every 7 seconds.
-- Sharpening Stone: 2 cells; every fourth weapon hit deals 50% more damage.
-- Heavy Gloves: 1 cell; adds 2 damage to every hit.
-- Light Armor: 1 cell; reduces incoming damage by 3, to a minimum of 1.
-- Light Helmet: 1 cell; increases maximum HP by 10.
-- Strength Gem: 1 cell; increases strength by 3.
+## Terminology
 
-Timed usable items show their cooldown fill during combat. Sharpening Stone shows
-both a `0/4` through `3/4` counter and matching fill progress. Enemies currently
-equip only weapons from this same catalog.
+- A **spellbook** is the character-owned collection and its draw/discard state.
+- A **skill** is an individual entry used from a spellbook. The parchment card
+  is only its visual presentation.
+- An **item footprint** is the number of adjacent horizontal cells occupied by
+  an item.
+- A **formation size** is the number of the ten combat rows occupied by a
+  character.
 
-## Prototype scope
+## Working agreements
 
-The visible spellbook and black card slots remain part of Narvia's copied
-character layout, but deck and card behavior is intentionally deferred.
+- Keep `.meta` files with their assets. Unity GUIDs are the reference system.
+- Put new current item art in `Resources/Art/Items/Catalog` and skill art in
+  `Resources/Art/Skills`.
+- Add or change content definitions in `PlanningCatalog`; placing a PNG in a
+  folder alone does not create gameplay content.
+- Keep `Resources.Load` paths centralized in `PlanningResourcePaths` when they
+  describe shared prefabs or cross-feature assets.
+- Treat names inside the character prefab hierarchy as binding contracts.
+  Consult the programmer and artist guides before restructuring a prefab.
+- Run `Equinox > Capture Planning Prototype Preview` after inventory, combat,
+  skill, or prefab changes.
 
-`Equinox > Capture Planning Prototype Preview` runs inventory drag checks before
-saving a screenshot. The editor validation also checks multi-cell footprints,
-tag restrictions, passive stat changes, enemy loadouts, usable cooldowns, and the
-Sharpening Stone's fourth-hit bonus.
+See `Documentation/ARTIST_GUIDE.md` and
+`Documentation/PROGRAMMER_GUIDE.md` for the detailed workflows.
